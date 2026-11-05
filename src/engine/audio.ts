@@ -1,11 +1,6 @@
-import { applyEase, evaluate } from './animation'
-import {
-  createId,
-  type AudioEffect,
-  type AudioEffectType,
-  type Clip,
-  type ClipSound,
-} from './model'
+import { createId } from './id'
+import { applyEase, evaluate } from './keyframes'
+import type { AudioEffect, AudioEffectType, Clip, ClipSound } from './model'
 
 export type AudioParamSpec = {
   id: string

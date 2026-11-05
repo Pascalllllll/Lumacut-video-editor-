@@ -36,5 +36,7 @@ export default defineConfig({
   renderer: {
     resolve: { alias: { ...alias, '@renderer': resolve('src/renderer/src') } },
     plugins: [react()],
+    // electron-vite leaves the renderer unminified; minifying halves what the window parses at startup.
+    build: { minify: true },
   },
 })

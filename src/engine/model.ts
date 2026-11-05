@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { animatedSchema, animatedVectorSchema, still } from './animation'
+import { createId } from './id'
 
 /** Frame rate as a fraction, e.g. 30000/1001 for 29.97 fps. */
 export const rationalSchema = z.object({
@@ -524,9 +525,7 @@ export const projectSchema = z.object({
 })
 export type Project = z.infer<typeof projectSchema>
 
-export function createId(prefix: string): string {
-  return `${prefix}_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`
-}
+export { createId }
 
 export function createTrack(kind: TrackKind, name: string): Track {
   return {
