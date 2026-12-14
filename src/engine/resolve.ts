@@ -72,6 +72,17 @@ export type AudioLeaf = Leaf & {
   gain: number
 }
 
+/** A blade cut through continuous audio should not restart the decoder or fade in again. */
+function audioKey(clip: Clip): string {
+  if (clip.ramp || clip.reverse) return JSON.stringify(clip.id)
+  return JSON.stringify([
+    clip.trackId,
+    clip.mediaId,
+    clip.speed,
+    clip.sourceIn - clip.start * clip.speed,
+  ])
+}
+
 /** Everything audible at `frame`, honouring mute and solo, through nested sequences. */
 export function resolveAudio(
   project: Project,
@@ -105,13 +116,13 @@ export function resolveAudio(
         inner,
         innerFrame,
         depth + 1,
-        `${prefix}${clip.id}/`,
+        `${prefix}${audioKey(clip)}/`,
       ))
         leaves.push({ ...leaf, rate: leaf.rate * rate, trackId: track.id, gain: leaf.gain * outer })
       continue
     }
     leaves.push({
-      key: `${prefix}${clip.id}`,
+      key: `${prefix}${audioKey(clip)}`,
       asset,
       time: framesToSeconds(sourceFrame, seq.fps),
       rate,

@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, stat, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
-import { basename, isAbsolute, join, normalize, resolve } from 'node:path'
+import { lstatSync } from 'node:fs'
+import { basename, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from 'electron'
 import { APP_ID, APP_NAME, PROJECT_EXTENSION } from '@shared/constants'
-import type { IpcEventName, IpcEventPayload } from '@shared/ipc'
+import type { IpcEventName, IpcEventPayload, IpcParsedRequest } from '@shared/ipc'
 import type { Theme } from '@shared/settings'
 import { binaryPath, ffmpegVersion } from './binaries'
+import { prepareSound } from './sound-library'
 import { collectFiles, findByName, missingFiles } from './media-tools'
 import { detectHardware } from './hardware'
 import { defaultExportOptions, extensionOf, type ExportOptions } from '@shared/export'
@@ -330,52 +331,93 @@ function withExtension(path: string, ext: string) {
   return path.toLowerCase().endsWith(`.${ext}`) ? path : `${path}.${ext}`
 }
 
-/**
- * Starts an export to a chosen file; progress goes to the window as
- * `export:update` events. Returns the job id.
- */
 const copilotRuns = new Map<string, AbortController>()
-type EditorAnswer = { project?: Project; sequenceId?: string; applied?: boolean }
+type EditorAnswer = Omit<IpcParsedRequest<'mcp:reply'>, 'id'>
 const editorWaits = new Map<string, (answer: EditorAnswer) => void>()
 
 /** Asks the editor window for the open project, or to apply an edit, and waits for its answer. */
 function askEditor(
   kind: 'snapshot' | 'apply',
-  extra: { commands?: Command[]; label?: string },
+  extra: { commands?: Command[]; label?: string; revision?: string },
   timeoutMs: number,
+  signal: AbortSignal,
 ): Promise<EditorAnswer> {
   const id = randomUUID()
-  if (!mainWindow || mainWindow.isDestroyed())
+  const win = mainWindow
+  if (!win || win.isDestroyed())
     return Promise.reject(new Error('Lumacut has no project window open.'))
-  send(mainWindow, 'mcp:request', { id, kind, ...extra })
+  signal.throwIfAborted()
   return new Promise((resolve, reject) => {
-    editorWaits.set(id, resolve)
-    setTimeout(() => {
-      if (editorWaits.delete(id)) reject(new Error('Lumacut did not answer in time.'))
-    }, timeoutMs)
+    const cancel = () => {
+      cleanup()
+      send(win, 'mcp:request', { id, kind: 'cancel' })
+      reject(new Error('Lumacut cancelled the request or did not answer in time.'))
+    }
+    const timer = setTimeout(cancel, timeoutMs)
+    function cleanup() {
+      clearTimeout(timer)
+      editorWaits.delete(id)
+      signal.removeEventListener('abort', cancel)
+      win?.off('closed', cancel)
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    win.once('closed', cancel)
+    editorWaits.set(id, (answer) => {
+      cleanup()
+      resolve(answer)
+    })
+    send(win, 'mcp:request', { id, kind, ...extra })
   })
 }
 
 const mcpHost: McpHost = {
-  snapshot: async () => {
-    const answer = await askEditor('snapshot', {}, 10_000)
-    return { project: projectSchema.parse(answer.project), sequenceId: answer.sequenceId ?? '' }
+  readOnly: () => !settings.get().ai.mcp || settings.get().ai.mcpReadOnly,
+  snapshot: async (signal) => {
+    if (!settings.get().ai.mcp) throw new Error('MCP is disabled.')
+    const answer = await askEditor('snapshot', {}, 10_000, signal)
+    if (!answer.revision || !answer.sequenceId) throw new Error('No project is open.')
+    return {
+      project: projectSchema.parse(answer.project),
+      sequenceId: answer.sequenceId,
+      revision: answer.revision,
+    }
   },
-  apply: async (commands, label) =>
-    (await askEditor('apply', { commands, label }, 10 * 60_000)).applied ?? false,
-  exportTo: async (project, sequenceId, path) => {
-    if (!isAbsolute(path)) throw new Error('Give a full path for the export file.')
-    const output = withExtension(path, 'mp4')
-    // Requests from other AI tools never replace a file that is already there.
-    if (existsSync(output)) throw new Error(`${output} already exists. Choose a new file name.`)
-    beginExport(mainWindow, project, sequenceId, output)
-    return output
+  apply: async (commands, label, revision, signal) =>
+    (await askEditor('apply', { commands, label, revision }, 10 * 60_000, signal)).applied ?? false,
+  exportTo: async (project, sequenceId, path, signal) => {
+    const win = mainWindow
+    if (!win || win.isDestroyed()) throw new Error('No project is open.')
+    // Only the user chooses a directory. Avoid exposing local paths to the client.
+    const name = basename(path)
+      .replace(/[^a-zA-Z0-9 ._-]/g, '_')
+      .slice(0, 120)
+      .trim()
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Export requested by an AI tool (MCP)',
+      defaultPath: withExtension(name || 'Export', 'mp4'),
+      filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+    })
+    signal.throwIfAborted()
+    if (result.canceled || !result.filePath || mcpHost.readOnly() || win.isDestroyed())
+      throw new Error('The export was cancelled.')
+    const output = withExtension(result.filePath, 'mp4')
+    if (lstatSync(output, { throwIfNoEntry: false }))
+      throw new Error('This file already exists. Choose a new file name.')
+    beginExport(win, project, sequenceId, output)
+    return basename(output)
   },
 }
 
-async function syncMcp(enabled: boolean) {
-  if (enabled) await startMcp(mcpHost)
-  else await stopMcp()
+// Serialize token rotation and quick toggles so only one loopback listener lives.
+let mcpQueue = Promise.resolve()
+function syncMcp(enabled: boolean, rotate = false) {
+  const changed = mcpQueue.then(async () => {
+    if (!enabled || rotate) await stopMcp()
+    if (rotate) await newMcpToken()
+    if (enabled) await startMcp(mcpHost)
+  })
+  mcpQueue = changed.catch(() => undefined)
+  return changed
 }
 
 type ExportRequest = {
@@ -433,7 +475,7 @@ function runExport({ jobId, win, project, sequenceId, output, options, range }: 
   const at = range ?? undefined
   void (async () => {
     // Measuring loudness runs first; a cancel during it stops the export before it starts.
-    const settings = await exportSettingsFor(project, sequenceId, options)
+    const settings = await exportSettingsFor(project, sequenceId, options, at)
     if (!preparing.delete(jobId)) return notify({ jobId, state: 'cancelled' })
     // Plain cuts go straight through FFmpeg; anything with a look goes through the compositor.
     if (sequence && needsCompositor(project, sequence)) {
@@ -534,6 +576,11 @@ void app.whenReady().then(async () => {
       },
       'window:is-maximized': (_p, e) => windowFrom(e)?.isMaximized() ?? false,
 
+      'media:sound': async ({ id }) => {
+        const asset = await prepareSound(id)
+        allowMediaPaths([asset.path])
+        return asset
+      },
       'media:import': async ({ paths }, e) => {
         let chosen = paths
         if (!chosen) {
@@ -1003,7 +1050,8 @@ void app.whenReady().then(async () => {
         checkDestination({ ...settings.get().ai, provider, baseUrl })
         return listModels({ provider, model: '', baseUrl, apiKey: await getKey(provider) })
       },
-      'mcp:status': () => {
+      'mcp:status': async () => {
+        await mcpQueue
         const address = mcpAddress()
         return {
           running: address !== null,
@@ -1019,16 +1067,9 @@ void app.whenReady().then(async () => {
           },
         }
       },
-      'mcp:new-token': async () => {
-        await newMcpToken()
-        if (mcpAddress()) {
-          await stopMcp()
-          await startMcp(mcpHost)
-        }
-      },
+      'mcp:new-token': () => syncMcp(settings.get().ai.mcp, true),
       'mcp:reply': ({ id, ...answer }) => {
         const done = editorWaits.get(id)
-        editorWaits.delete(id)
         done?.(answer)
       },
       'export:reveal': ({ path }) => {
@@ -1040,7 +1081,7 @@ void app.whenReady().then(async () => {
 
   Menu.setApplicationMenu(buildMenu(isDev, (command) => send(mainWindow, 'menu:command', command)))
   createWindow()
-  if (settings.get().ai.mcp) void syncMcp(true)
+  if (settings.get().ai.mcp) void syncMcp(true).catch(() => console.warn('MCP could not start.'))
   updater.setMode(settings.get().updates)
   // Look once shortly after starting, then every few hours.
   if (settings.get().updates !== 'off') setTimeout(() => void updater.check(), 10_000)

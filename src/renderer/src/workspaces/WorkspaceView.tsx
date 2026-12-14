@@ -2,6 +2,8 @@ import type { Workspace } from '@shared/settings'
 import { t } from '../i18n'
 import { isWorkspaceAvailable, isWorkspaceBuilt } from '../lib/features'
 import { EmptyState } from '../components/EmptyState'
+import { useLayout } from '../components/Splitter'
+import { Viewer } from '../panels/Viewer'
 import { EditWorkspace } from './EditWorkspace'
 import { AudioWorkspace } from './AudioWorkspace'
 import { CaptionsWorkspace } from './CaptionsWorkspace'
@@ -11,12 +13,8 @@ import styles from './Workspace.module.css'
 
 export function WorkspaceView({ workspace }: { workspace: Workspace }) {
   const active = isWorkspaceAvailable(workspace) ? workspace : 'edit'
+  const layout = useLayout(active)
 
-  if (active === 'edit') return <EditWorkspace />
-  if (active === 'color') return <ColorWorkspace />
-  if (active === 'audio') return <AudioWorkspace />
-  if (active === 'captions') return <CaptionsWorkspace />
-  if (active === 'export') return <ExportWorkspace />
   if (!isWorkspaceBuilt(active)) {
     return (
       <div className={styles.unbuilt}>
@@ -27,5 +25,15 @@ export function WorkspaceView({ workspace }: { workspace: Workspace }) {
       </div>
     )
   }
-  return null
+  // Keep the player, decoders and mixer alive while the surrounding panels change.
+  return (
+    <div className={styles[active]} style={layout}>
+      <Viewer />
+      {active === 'edit' && <EditWorkspace />}
+      {active === 'color' && <ColorWorkspace />}
+      {active === 'audio' && <AudioWorkspace />}
+      {active === 'captions' && <CaptionsWorkspace />}
+      {active === 'export' && <ExportWorkspace />}
+    </div>
+  )
 }

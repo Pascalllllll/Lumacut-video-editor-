@@ -6,15 +6,22 @@ import { APP_NAME } from '@shared/constants'
 
 /** A .lumacut file is a zip holding project.json and meta.json. */
 export async function saveProjectFile(path: string, project: Project, appVersion: string) {
+  // Keep plain projects readable by 1.0. Projects using motion require 1.1, so
+  // earlier versions can direct the user to update instead of reporting damage.
+  const schemaVersion =
+    project.schemaVersion === 8 &&
+    !Object.values(project.media).some((m) => m.generator === 'motion')
+      ? 7
+      : project.schemaVersion
   const meta = {
     app: APP_NAME,
     appVersion,
-    schemaVersion: project.schemaVersion,
+    schemaVersion,
     savedAt: new Date().toISOString(),
   }
   const zipped = zipSync(
     {
-      'project.json': strToU8(JSON.stringify(project)),
+      'project.json': strToU8(JSON.stringify({ ...project, schemaVersion })),
       'meta.json': strToU8(JSON.stringify(meta, null, 2)),
     },
     { level: 6 },

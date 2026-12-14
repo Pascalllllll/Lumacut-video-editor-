@@ -4,12 +4,12 @@ Lumacut's own code is licensed under the PolyForm Noncommercial License 1.0.0 (s
 
 ## Bundled with the app
 
-| Component                                                                     | License                   | Source                                                                                                                                                                                  |
-| ----------------------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FFmpeg and FFprobe (static GPL builds, includes x264, x265, SVT-AV1 and more) | GPL-3.0-or-later          | https://ffmpeg.org, builds from https://github.com/BtbN/FFmpeg-Builds (Linux, Windows) and https://ffmpeg.martin-riedl.de (macOS). Full license text ships as `bin/FFMPEG_LICENSE.txt`. |
-| Electron                                                                      | MIT                       | https://github.com/electron/electron                                                                                                                                                    |
-| Chromium (inside Electron)                                                    | BSD-3-Clause and others   | https://www.chromium.org. Electron ships `LICENSES.chromium.html`.                                                                                                                      |
-| Inter typeface                                                                | SIL Open Font License 1.1 | https://rsms.me/inter                                                                                                                                                                   |
+| Component                                                                     | License                   | Source                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| FFmpeg and FFprobe (static GPL builds, includes x264, x265, SVT-AV1 and more) | GPL-3.0-or-later          | https://ffmpeg.org, builds from https://github.com/FFmpeg-Builds/FFmpeg-Builds (Linux, Windows) and https://ffmpeg.martin-riedl.de (macOS). Full license text ships as `bin/FFMPEG_LICENSE.txt`. |
+| Electron                                                                      | MIT                       | https://github.com/electron/electron                                                                                                                                                             |
+| Chromium (inside Electron)                                                    | BSD-3-Clause and others   | https://www.chromium.org. Electron ships `LICENSES.chromium.html`.                                                                                                                               |
+| Inter typeface                                                                | SIL Open Font License 1.1 | https://rsms.me/inter                                                                                                                                                                            |
 
 ## Compiled into the app
 
@@ -47,4 +47,4 @@ None of these ship with Lumacut. Settings > AI models downloads them, pinned to 
 
 `tests/fixtures/jfk.wav` is an excerpt of John F. Kennedy's 1961 inaugural address, a work of the US government in the public domain, as distributed in the whisper.cpp samples.
 
-The FFmpeg source code for the exact build is available from the FFmpeg project at the commit named in the build's file name (for example `n8.1.3-24-g92611900bb`), and on request. The macOS builds are FFmpeg 8.1.2, whose source is https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz; their configuration is listed at https://ffmpeg.martin-riedl.de.
+The FFmpeg source code for the exact build is available from the FFmpeg project at the commit named in the build's file name (for example `n8.1.4-24-ge1b5b997de`), and on request. The macOS builds are FFmpeg 8.1.2, whose source is https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz. Their configuration is listed at https://ffmpeg.martin-riedl.de.

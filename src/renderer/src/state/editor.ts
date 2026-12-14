@@ -14,7 +14,10 @@ export const TOOLS: { id: Tool; key: string }[] = [
   { id: 'rate', key: 'R' },
 ]
 
+export type BrowserTab = 'media' | 'assets' | 'effects' | 'transitions' | 'generators'
+
 type EditorState = {
+  browserTab: BrowserTab
   tool: Tool
   /** Which picture the viewer shows. */
   viewer: 'timeline' | 'source'
@@ -42,6 +45,7 @@ type EditorState = {
 }
 
 export const useEditor = create<EditorState>(() => ({
+  browserTab: 'media',
   tool: 'select',
   viewer: 'timeline',
   sourceMediaId: null,

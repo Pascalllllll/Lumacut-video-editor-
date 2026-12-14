@@ -39,6 +39,7 @@ import { usePlayhead } from '../../state/playhead'
 import { addedClip, selectProject, useProject } from '../../state/project'
 import { useSettings } from '../../state/settings'
 import { useSelectedMedia } from '../../state/selection'
+import { ASSET_DRAG, dropAsset } from '../AssetBrowser'
 import { filesFromDrop, MEDIA_DRAG_TYPE } from '../MediaBin'
 import {
   EFFECT_DRAG,
@@ -170,6 +171,9 @@ export function Timeline() {
       ...Object.values(sequence.clips).flatMap((c) => [c.start, clipEnd(c)]),
     ]
     const frame = snap(frameAt(e.clientX), points, pxPerFrame, snapping)
+    const assetId = e.dataTransfer.getData(ASSET_DRAG)
+    if (assetId)
+      return dropAsset(assetId, frame, track, e.dataTransfer.getData(ASSET_DRAG + '-trim') === '1')
     const generator = e.dataTransfer.getData(GENERATOR_DRAG)
     if (generator) {
       if (track.kind !== 'video') {
@@ -411,6 +415,7 @@ export function Timeline() {
                 }}
                 onDragOver={(e) => {
                   if (
+                    e.dataTransfer.types.includes(ASSET_DRAG) ||
                     e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) ||
                     e.dataTransfer.types.includes(GENERATOR_DRAG) ||
                     e.dataTransfer.types.includes('Files')

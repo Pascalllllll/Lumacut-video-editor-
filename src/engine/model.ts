@@ -1,3 +1,4 @@
+import { motionById } from './motion'
 import { z } from 'zod'
 import { animatedSchema, animatedVectorSchema, still } from './animation'
 import { createId } from './id'
@@ -66,7 +67,11 @@ export const mediaAssetSchema = z.object({
   /** The picture has its own transparency (VP9 with alpha, from background removal). */
   alpha: z.boolean().default(false),
   /** For kind 'generator': what it makes. */
-  generator: z.enum(['title', 'color', 'adjustment']).nullable().default(null),
+  generator: z.enum(['title', 'color', 'adjustment', 'motion']).nullable().default(null),
+  motionId: z
+    .string()
+    .refine((id) => motionById.has(id))
+    .optional(),
   /** Source in and out marks, in seconds, used by three- and four-point edits. */
   marks: z
     .object({ in: z.number().nullable(), out: z.number().nullable() })
@@ -512,7 +517,7 @@ export const sequenceSchema = z.object({
 })
 export type Sequence = z.infer<typeof sequenceSchema>
 
-export const PROJECT_SCHEMA_VERSION = 7
+export const PROJECT_SCHEMA_VERSION = 8
 
 export const projectSchema = z.object({
   schemaVersion: z.literal(PROJECT_SCHEMA_VERSION),
@@ -654,7 +659,7 @@ export function sequenceItem(project: Project, sequenceId: string): MediaAsset |
 
 /** A media-list item that makes its own picture: a title, a solid color or an adjustment layer. */
 export function generatorAsset(
-  kind: 'title' | 'color' | 'adjustment',
+  kind: 'title' | 'color' | 'adjustment' | 'motion',
   name: string,
   now = new Date().toISOString(),
 ): MediaAsset {

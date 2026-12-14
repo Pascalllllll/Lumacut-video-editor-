@@ -14,15 +14,41 @@ function apply(commands: Command[], label: string): boolean {
 }
 
 let started = false
+
+function editsAllowed() {
+  const { mcp, mcpReadOnly } = useSettings.getState().settings.ai
+  return mcp && !mcpReadOnly
+}
+
 /** Answers the MCP server: the open project, and edits applied or held for review. */
 export function startMcpBridge() {
   if (started) return
   started = true
+  // A tool may spend minutes processing the snapshot. Never apply its result to
+  // a different project, a different open sequence or a newer timeline.
+  let revision = crypto.randomUUID()
+  useProject.subscribe((state, previous) => {
+    if (selectProject(state) === selectProject(previous)) return
+    revision = crypto.randomUUID()
+    answerReview(false)
+  })
+  useSettings.subscribe(() => {
+    if (!editsAllowed()) answerReview(false)
+  })
   window.lumacut.on('mcp:request', (req) => {
     const state = useProject.getState()
+    if (req.kind === 'cancel') {
+      if (useReview.getState().review?.id === req.id) useReview.setState({ review: null })
+      return
+    }
     if (req.kind === 'snapshot') {
+      if (!useSettings.getState().settings.ai.mcp) {
+        void window.lumacut.invoke('mcp:reply', { id: req.id })
+        return
+      }
       void window.lumacut.invoke('mcp:reply', {
         id: req.id,
+        revision,
         project: selectProject(state),
         sequenceId: selectSequence(state).id,
       })
@@ -30,8 +56,10 @@ export function startMcpBridge() {
     }
     const commands = req.commands ?? []
     const label = req.label ?? 'MCP edit'
-    if (useSettings.getState().settings.ai.applyMode === 'auto') {
-      void window.lumacut.invoke('mcp:reply', { id: req.id, applied: apply(commands, label) })
+    // An external client cannot bypass review via the built-in copilot's
+    // auto-apply setting, or replace a pending edit just before confirmation.
+    if (!editsAllowed() || req.revision !== revision || useReview.getState().review) {
+      void window.lumacut.invoke('mcp:reply', { id: req.id, applied: false })
       return
     }
     let diff: SequenceDiff
@@ -41,9 +69,6 @@ export function startMcpBridge() {
       void window.lumacut.invoke('mcp:reply', { id: req.id, applied: false })
       return
     }
-    // A newer request replaces one still on screen, which counts as declined.
-    const old = useReview.getState().review
-    if (old) void window.lumacut.invoke('mcp:reply', { id: old.id, applied: false })
     useReview.setState({ review: { id: req.id, label, commands, diff } })
   })
 }
@@ -52,6 +77,6 @@ export function answerReview(accept: boolean) {
   const review = useReview.getState().review
   if (!review) return
   useReview.setState({ review: null })
-  const applied = accept && apply(review.commands, review.label)
+  const applied = accept && editsAllowed() && apply(review.commands, review.label)
   void window.lumacut.invoke('mcp:reply', { id: review.id, applied })
 }

@@ -24,6 +24,16 @@ The Windows and macOS builds aren't signed yet. Windows shows a SmartScreen warn
 
 Lumacut can update itself as an AppImage or from the Windows installer. Other packages show when a new version is out, and you install it the way you installed Lumacut. **Settings > Updates** turns checking off.
 
+## Add music or a moving background
+
+Open **Edit → Assets** or search for “assets” in the command palette. In **Music** and **Sound FX**, press Play to listen, drag to place a clip, or press **+** to add it at the playhead. Select **Trim and fade at video end** to shorten a long track automatically. In **Motion**, hover to preview a loop, then click to add it.
+
+The [sound library](docs/sound-library.md) works offline. Lumacut generates the WAV files in your local app data. Use the Media panel’s **Collect files into a folder** command before moving a project to another computer. Projects containing built-in motion graphics require version 1.1 or later.
+
+## Connect an AI client
+
+Open **Settings → AI**, enable MCP and select your client. Start with **Read-only access**. Copy the configuration into your client, reconnect and ask it to list your timeline or find music. See the [connection guide](docs/mcp.md) for Claude Desktop, Claude Code, Codex, VS Code and HTTP clients. Every external edit waits for approval in Lumacut.
+
 ## What works today
 
 - Import video, audio and images by button or by dropping files
@@ -73,13 +83,21 @@ Lumacut aims to cover what people usually pay for in a video editor: multi-track
 
 ## Privacy
 
-Lumacut sends nothing anywhere unless you choose a cloud AI provider for the copilot, and local-only mode blocks even that. The update check asks GitHub for the newest version number and can be turned off. Signing in with Google is optional: Lumacut reads only your name, email address and picture, revokes its access right away, and keeps nothing else. There's no telemetry and no account.
+The built-in copilot can use a local or cloud provider. Local-only mode blocks cloud requests from the copilot. MCP is off by default. When you enable it, connected clients can read the open project and may share it with their model provider. The update check asks GitHub for the newest version number and can be turned off. Signing in with Google is optional: Lumacut reads only your name, email address and picture, revokes its access right away, and keeps nothing else. There's no telemetry and no account.
 
 ## License
 
 [PolyForm Noncommercial 1.0.0](LICENSE). You can use, change and share Lumacut for any noncommercial purpose; commercial use needs permission from the author. Versions up to and including 1.0.0 were released under GPL-3.0-or-later and stay available under it. Bundled FFmpeg is GPL software; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Changelog
+
+### 1.1.0
+
+- 16 original instrumentals, a weekly variation, 24 sound effects, 16 animated backgrounds and 8 overlays.
+- Search the library, preview audio and trim music to video length, manually or through AI.
+- MCP setup presets, read-only access and mandatory review for external edits.
+- Playback continuity across workspace changes and straight cuts, plus fixes for audio fades, loudness, mute and solo on export.
+- FFmpeg 8.1.4 on Linux and Windows. Lumacut 1.1 uses the PolyForm Noncommercial license.
 
 ### 1.0.0
 

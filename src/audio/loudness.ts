@@ -56,6 +56,8 @@ export class LoudnessMeter {
   private readonly recent: number[] = []
   /** Power of each 400 ms block (75% overlap) that passed the absolute gate. */
   private readonly blocks: number[] = []
+  private blockPower = 0
+  private cachedIntegrated: number | null = null
   private maxPeak = 0
 
   constructor(sampleRate: number) {
@@ -69,6 +71,8 @@ export class LoudnessMeter {
     this.subCount = 0
     this.recent.length = 0
     this.blocks.length = 0
+    this.blockPower = 0
+    this.cachedIntegrated = null
     this.maxPeak = 0
   }
 
@@ -110,23 +114,36 @@ export class LoudnessMeter {
     this.subCount = 0
     if (this.recent.length >= 4) {
       const power = this.windowPower(4)
-      if (toLufs(power) > -70) this.blocks.push(power)
+      if (toLufs(power) > -70) {
+        this.blocks.push(power)
+        this.blockPower += power
+        this.cachedIntegrated = null
+      }
     }
   }
 
   private windowPower(pieces: number): number {
-    const take = this.recent.slice(-pieces)
-    if (take.length < pieces) return 0
-    return take.reduce((a, b) => a + b, 0) / pieces
+    if (this.recent.length < pieces) return 0
+    let sum = 0
+    for (let i = this.recent.length - pieces; i < this.recent.length; i++) sum += this.recent[i]!
+    return sum / pieces
   }
 
   integrated(): number {
     if (this.blocks.length === 0) return -Infinity
-    const mean = this.blocks.reduce((a, b) => a + b, 0) / this.blocks.length
-    const gate = toLufs(mean) - 10
-    const kept = this.blocks.filter((p) => toLufs(p) > gate)
-    if (kept.length === 0) return -Infinity
-    return toLufs(kept.reduce((a, b) => a + b, 0) / kept.length)
+    if (this.cachedIntegrated !== null) return this.cachedIntegrated
+    // -10 LU is one tenth of the average power. Avoid a growing array allocation and
+    // a logarithm per block on the real-time audio thread at every meter refresh.
+    const gate = this.blockPower / this.blocks.length / 10
+    let sum = 0
+    let count = 0
+    for (const power of this.blocks) {
+      if (power <= gate) continue
+      sum += power
+      count++
+    }
+    this.cachedIntegrated = count ? toLufs(sum / count) : -Infinity
+    return this.cachedIntegrated
   }
 
   read(): LoudnessReading {

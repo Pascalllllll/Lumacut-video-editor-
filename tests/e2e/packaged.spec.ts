@@ -50,6 +50,9 @@ test('packaged app starts and finds its bundled FFmpeg', async () => {
   const info = await page!.evaluate(() => window.lumacut.invoke('app:info'))
   expect(info.ffmpeg.found).toBe(true)
   expect(info.ffmpeg.version).toMatch(/^n?8\.1/)
+  // Worker entry points and shared synthesis chunks must load through the packaged archive.
+  const sound = await page!.evaluate(() => window.lumacut.invoke('media:sound', { id: 'soft-pop' }))
+  expect(sound).toMatchObject({ kind: 'audio', sampleRate: 48000, channels: 2 })
   // CHANGELOG.md ships with the app for the What's new sheet.
   const notes = await page!.evaluate(() => window.lumacut.invoke('app:release-notes'))
   expect(notes.version).toBe(appVersion)

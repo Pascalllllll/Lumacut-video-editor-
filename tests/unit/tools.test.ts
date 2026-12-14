@@ -1,6 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { execute, undo, type HistoryState } from '@engine/history'
-import { activeSequence, createClip, createProject, type MediaAsset } from '@engine/model'
+import {
+  activeSequence,
+  createClip,
+  createProject,
+  createSequence,
+  generatorAsset,
+  type MediaAsset,
+} from '@engine/model'
+import { soundLibrary } from '@shared/soundLibrary'
 import { sequenceDuration } from '@engine/timeline'
 import { runTool, toolSpecs, TOOLS, type ToolServices, type ToolSession } from '../../src/ai/tools'
 
@@ -31,6 +39,16 @@ function project() {
 }
 
 const services: ToolServices = {
+  prepareSound: async (id) => ({
+    ...generatorAsset('color', id),
+    generator: null,
+    path: '/private/' + id + '.wav',
+    tags: ['music'],
+    kind: 'audio',
+    hasAudio: true,
+    hasVideo: false,
+    duration: 40,
+  }),
   // Speech from 0 to 3 s and from 6 to 10 s; silence between.
   transcribe: async () => [
     { text: 'Hello', start: 0.5, end: 1 },
@@ -45,6 +63,71 @@ const services: ToolServices = {
 }
 
 describe('copilot tools', () => {
+  it('finds assets, places music and motion in the requested sequence and undoes the batch', async () => {
+    const p = project()
+    const target = createSequence('Second', { fps: { num: 30, den: 1 } })
+    p.sequences[target.id] = target
+    const s: ToolSession = {
+      project: p,
+      sequenceId: target.id,
+      commands: [],
+      services,
+      exportAfterApply: false,
+    }
+    const search = await runTool(s, 'search_assets', { query: 'dusk orbit', kind: 'motion' })
+    expect(JSON.parse(search.text)).toEqual([expect.objectContaining({ id: 'dusk-orbit' })])
+    const sounds = await runTool(s, 'search_assets', { kind: 'music' })
+    expect(JSON.parse(sounds.text)).toContainEqual(
+      expect.objectContaining({ id: soundLibrary()[0]!.id }),
+    )
+    expect(sounds.text).not.toContain('path')
+    const visual = await runTool(s, 'add_asset', { asset_id: 'dusk-orbit', at: 1 })
+    expect(JSON.parse(visual.text)).toMatchObject({ start: 1, duration: 5 })
+    const music = await runTool(s, 'add_asset', {
+      asset_id: 'amber-window',
+      at: 2,
+      trim_music: true,
+    })
+    expect(music.text).not.toContain('/private/')
+    expect(JSON.parse(music.text)).toMatchObject({ start: 2, duration: 4 })
+    const clip = s.project.sequences[target.id]!.clips[JSON.parse(music.text).clip_id]!
+    expect(clip.sound.fadeOut).toBe(30)
+    expect(s.project.sequences[target.id]!.tracks.find((t) => t.id === clip.trackId)?.role).toBe(
+      'music',
+    )
+    expect(activeSequence(s.project)).toEqual(activeSequence(p))
+    const applied = execute(
+      { project: p, past: [], future: [] },
+      { type: 'batch', label: 'Assets', commands: s.commands },
+    )
+    expect(undo(applied).project).toEqual(p)
+  })
+
+  it('rejects paths, old weekly IDs and invalid times before generation, hiding service paths on failure', async () => {
+    const p = project()
+    const prepareSound = vi.fn().mockRejectedValue(new Error('Failed reading /private/Sounds'))
+    const s: ToolSession = {
+      project: p,
+      sequenceId: p.activeSequenceId,
+      commands: [],
+      services: { ...services, prepareSound },
+      exportAfterApply: false,
+    }
+    for (const args of [
+      { asset_id: '../key-tap', at: 0 },
+      { asset_id: 'weekly-2000-01-03', at: 0 },
+      { asset_id: 'key-tap', at: -1 },
+      { asset_id: 'key-tap', at: 1e80 },
+      { asset_id: 'key-tap', at: 0, path: '/private' },
+    ])
+      expect((await runTool(s, 'add_asset', args)).error).toBe(true)
+    expect(prepareSound).not.toHaveBeenCalled()
+    const failed = await runTool(s, 'add_asset', { asset_id: 'key-tap', at: 0 })
+    expect(failed.error).toBe(true)
+    expect(failed.text).not.toContain('/private')
+    expect(s.commands).toHaveLength(0)
+  })
+
   it('every tool has a JSON Schema object for its parameters', () => {
     const specs = toolSpecs()
     expect(specs).toHaveLength(TOOLS.length)

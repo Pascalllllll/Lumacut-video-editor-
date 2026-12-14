@@ -18,11 +18,15 @@ type Options = { processorOptions?: Record<string, unknown> }
 
 class ChainProcessor extends AudioWorkletProcessor {
   private processors: Processor[] = []
+  private disposed = false
 
   constructor(options: Options) {
     super()
     this.set((options.processorOptions?.['effects'] as AudioEffect[] | undefined) ?? [])
-    this.port.onmessage = (e: MessageEvent<AudioEffect[]>) => this.set(e.data)
+    this.port.onmessage = (e: MessageEvent<AudioEffect[] | 'dispose'>) => {
+      if (e.data === 'dispose') this.disposed = true
+      else this.set(e.data)
+    }
   }
 
   private set(effects: AudioEffect[]) {
@@ -33,6 +37,7 @@ class ChainProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    if (this.disposed) return false
     const input = inputs[0]
     const output = outputs[0]
     if (!output || output.length < 2) return true
@@ -53,6 +58,7 @@ class ChainProcessor extends AudioWorkletProcessor {
 const REPORT_EVERY = 2048
 
 class MeterProcessor extends AudioWorkletProcessor {
+  private disposed = false
   private peakL = 0
   private peakR = 0
   private count = 0
@@ -63,10 +69,12 @@ class MeterProcessor extends AudioWorkletProcessor {
     this.loudness = options.processorOptions?.['loudness'] ? new LoudnessMeter(sampleRate) : null
     this.port.onmessage = (e: MessageEvent<string>) => {
       if (e.data === 'reset') this.loudness?.reset()
+      if (e.data === 'dispose') this.disposed = true
     }
   }
 
   process(inputs: Float32Array[][]): boolean {
+    if (this.disposed) return false
     const input = inputs[0]
     const left = input?.[0]
     if (left) {

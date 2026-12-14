@@ -44,6 +44,7 @@ export const settingsSchema = z.object({
       applyMode: z.enum(['ask', 'auto']).default('ask'),
       /** The local MCP server for other AI tools. */
       mcp: z.boolean().default(false),
+      mcpReadOnly: z.boolean().default(false),
     })
     .default({
       provider: null,
@@ -52,6 +53,7 @@ export const settingsSchema = z.object({
       localOnly: false,
       applyMode: 'ask',
       mcp: false,
+      mcpReadOnly: false,
     }),
   keymap: z
     .object({

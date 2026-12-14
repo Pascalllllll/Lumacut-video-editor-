@@ -5,8 +5,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
+### Added
+
+- Edit > Assets now has 16 original instrumental tracks, a new weekly arrangement every Monday and 24 sound effects. Search by style or tempo, audition a track, and trim and fade it at the video end. All sounds are generated offline.
+- 16 animated backgrounds and 8 transparent overlays. Preview them under Assets > Motion and click to add at the playhead.
+- Setup presets for Claude Desktop, Claude Code, Codex and VS Code under Settings > AI. A read-only option limits external tools to inspection.
+- Copilot and MCP clients can find and add built-in assets with search_assets and add_asset.
+
+### Fixed
+
+- An AI edit no longer resets unrelated settings such as audio levels, mute, solo, or clip links.
+- Playback keeps its mixer across workspace changes. Continuous cuts can keep their decoder, and a failing proxy can fall back to the original.
+- Audio exports respect mute, solo and fades across trimmed ranges. Loudness analysis uses the export range.
+
+### Security
+
+- Edits requested through MCP always wait for review. External exports require a destination chosen in Lumacut. Client presets keep the local token out of copied configuration.
+
 ### Changed
 
+- Projects with motion assets require Lumacut 1.1 or later. Other projects still save in the 1.0 format.
+- Updated FFmpeg on Linux and Windows to 8.1.4.
 - Lumacut is now licensed under the PolyForm Noncommercial License 1.0.0 instead of GPL-3.0-or-later. Version 1.0.0 stays available under the GPL.
 
 ## [1.0.0] - 2026-10-25

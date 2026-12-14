@@ -99,6 +99,38 @@ test('playback is routed through the mixer and shows on the meters', async ({ ap
   expect(lit).toBeGreaterThan(20)
 })
 
+test('switching workspaces keeps the same audio decoder playing', async ({ app, page }) => {
+  await oneSound(app, page, music)
+  const viewer = page.getByRole('region', { name: 'Viewer', exact: true })
+  await viewer.getByRole('button', { name: 'Go to start' }).click()
+  await viewer.getByRole('button', { name: 'Play', exact: true }).click()
+  const audio = await viewer.locator('audio').elementHandle()
+  const time = () => audio!.evaluate((el) => (el as HTMLAudioElement).currentTime)
+  await expect.poll(time).toBeGreaterThan(0.1)
+  for (const name of ['Audio', 'Edit']) {
+    await page.getByRole('tab', { name, exact: true }).click()
+    const before = await time()
+    await expect.poll(time).toBeGreaterThan(before + 0.1)
+    expect(await audio!.evaluate((el) => el.isConnected)).toBe(true)
+  }
+  await viewer.getByRole('button', { name: 'Pause', exact: true }).click()
+})
+
+test('source shortcuts work after opening media and the hidden source stays quiet', async ({
+  app,
+  page,
+}) => {
+  await setWindow(app)
+  await importFiles(app, page, [music])
+  await page.getByRole('listitem', { name: 'music.wav', exact: true }).dblclick()
+  const source = page.getByTestId('source-video')
+  await expect(source).toBeVisible()
+  await page.keyboard.press('l')
+  await expect(source).toHaveJSProperty('paused', false)
+  await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+  await expect(source).toHaveJSProperty('paused', true)
+})
+
 test('a track fader is one undoable change', async ({ app, page }) => {
   await oneSound(app, page, voice)
   await page.getByRole('tab', { name: 'Audio', exact: true }).click()

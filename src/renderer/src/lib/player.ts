@@ -5,13 +5,31 @@ import { fpsValue } from '@engine/time'
 import { sequenceDuration } from '@engine/timeline'
 import { Compositor, type FrameSource, type Picture } from '../../../render/compositor'
 import { getLut } from './luts'
+import { mediaUrl } from './media-url'
 import { Mixer } from './mixer'
+import { t } from '../i18n'
+import { notify } from '../state/notices'
 
 /** Media elements are re-seeked when they drift further than this from the clock. */
 const MAX_DRIFT = 0.12
 /** Chromium's playbackRate limits. */
 const MIN_RATE = 0.0625
 const MAX_RATE = 16
+
+type Voice = {
+  element: HTMLAudioElement
+  path: string
+  failed: Set<string>
+  reported: boolean
+}
+
+function releaseMedia(element: HTMLMediaElement | HTMLImageElement) {
+  element.remove()
+  if (element instanceof HTMLImageElement) return
+  element.pause()
+  element.removeAttribute('src')
+  element.load()
+}
 
 export type PlayerSource = {
   project: () => Project
@@ -56,7 +74,7 @@ export class Player implements FrameSource {
   private lastFrame = -1
   private playing = false
   private readonly pictures = new Map<string, HTMLVideoElement | HTMLImageElement>()
-  private readonly voices = new Map<string, HTMLAudioElement>()
+  private readonly voices = new Map<string, Voice>()
   private readonly compositor: Compositor
   readonly mixer = new Mixer()
   private pendingDraw = 0
@@ -126,7 +144,7 @@ export class Player implements FrameSource {
     cancelAnimationFrame(this.raf)
     this.playing = false
     for (const el of this.pictures.values()) if (el instanceof HTMLVideoElement) el.pause()
-    for (const a of this.voices.values()) a.pause()
+    for (const { element } of this.voices.values()) element.pause()
   }
 
   /** Shows the frame without playing. */
@@ -150,8 +168,8 @@ export class Player implements FrameSource {
     window.removeEventListener('lumacut:lut-loaded', this.onLut)
     this.stop()
     cancelAnimationFrame(this.pendingDraw)
-    for (const el of this.pictures.values()) el.remove()
-    for (const a of this.voices.values()) a.remove()
+    for (const el of this.pictures.values()) releaseMedia(el)
+    for (const { element } of this.voices.values()) releaseMedia(element)
     this.pictures.clear()
     this.voices.clear()
     this.compositor.dispose()
@@ -200,7 +218,7 @@ export class Player implements FrameSource {
       let el = this.pictures.get(layer.key)
       const wantImage = asset.kind === 'image'
       if (!el || el instanceof HTMLImageElement !== wantImage) {
-        el?.remove()
+        if (el) releaseMedia(el)
         if (wantImage) {
           el = document.createElement('img')
           el.crossOrigin = 'anonymous'
@@ -231,7 +249,7 @@ export class Player implements FrameSource {
     }
     for (const [key, el] of this.pictures) {
       if (live.has(key)) continue
-      el.remove()
+      releaseMedia(el)
       this.pictures.delete(key)
     }
     this.compositor.prune(new Set([...live, ...this.layerKeys(scene)]))
@@ -240,22 +258,41 @@ export class Player implements FrameSource {
     const audible = new Set<string>()
     for (const leaf of sounds) {
       audible.add(leaf.key)
-      let element = this.voices.get(leaf.key)
-      if (!element) {
-        element = document.createElement('audio')
+      let voice = this.voices.get(leaf.key)
+      if (!voice) {
+        const element = document.createElement('audio')
         // Web Audio only hears media served with CORS when the element asks for it.
         element.crossOrigin = 'anonymous'
         element.preload = 'auto'
         this.host.append(element)
-        this.voices.set(leaf.key, element)
+        voice = { element, path: leaf.asset.path, failed: new Set(), reported: false }
+        this.voices.set(leaf.key, voice)
         this.mixer.attach(leaf.key, element)
       }
-      this.drive(element, this.source.url(leaf.asset), leaf.time, leaf.rate)
+      const { element, failed } = voice
+      const current = element.getAttribute('src')
+      const relinked = voice.path !== leaf.asset.path
+      if (relinked) {
+        voice.path = leaf.asset.path
+        failed.clear()
+        voice.reported = false
+      } else if (current && element.error) {
+        failed.add(current)
+      }
+      // Don't reload a healthy stream when its video proxy finishes in the background.
+      // If a proxy fails, retry the original. A newly available proxy can recover a failed file.
+      let src = current && !relinked && !failed.has(current) ? current : this.source.url(leaf.asset)
+      if (failed.has(src)) src = mediaUrl(leaf.asset.path)
+      if (!failed.has(src)) {
+        this.drive(element, src, leaf.time, leaf.rate)
+      } else if (!voice.reported) {
+        voice.reported = true
+        notify('error', t('viewer.audioError', { name: leaf.asset.name }))
+      }
     }
-    for (const [key, element] of this.voices) {
+    for (const [key, { element }] of this.voices) {
       if (audible.has(key)) continue
-      element.pause()
-      element.remove()
+      releaseMedia(element)
       this.voices.delete(key)
       this.mixer.detach(key)
     }
@@ -298,7 +335,13 @@ export class Player implements FrameSource {
       return
     }
     element.playbackRate = Math.min(MAX_RATE, Math.max(MIN_RATE, rate))
-    if (changed || Math.abs(element.currentTime - time) > MAX_DRIFT * Math.max(1, rate))
+    // Seeking again while the decoder is still catching up can starve it of decoded samples.
+    if (
+      changed ||
+      (!element.seeking &&
+        element.readyState >= 2 &&
+        Math.abs(element.currentTime - time) > MAX_DRIFT * Math.max(1, rate))
+    )
       element.currentTime = time
     if (element.paused) void element.play().catch(() => undefined)
   }

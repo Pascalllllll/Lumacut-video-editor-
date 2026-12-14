@@ -33,6 +33,17 @@ export const ipcContract = {
   'window:close': { request: z.void(), response: z.void() },
   'window:is-maximized': { request: z.void(), response: z.boolean() },
 
+  'media:sound': {
+    request: z
+      .object({
+        id: z
+          .string()
+          .max(64)
+          .regex(/^[a-z0-9-]+$/),
+      })
+      .strict(),
+    response: mediaAssetSchema,
+  },
   /** Opens a file dialog when no paths are given. */
   'media:import': {
     request: z.object({ paths: z.array(z.string()).max(1000).optional() }),
@@ -344,6 +355,7 @@ export const ipcContract = {
   'mcp:reply': {
     request: z.object({
       id: z.string(),
+      revision: z.string().optional(),
       project: projectSchema.optional(),
       sequenceId: z.string().optional(),
       applied: z.boolean().optional(),
@@ -580,7 +592,8 @@ export const ipcEvents = {
   /** The MCP server needs the open project, or wants an edit applied. */
   'mcp:request': z.object({
     id: z.string(),
-    kind: z.enum(['snapshot', 'apply']),
+    kind: z.enum(['snapshot', 'apply', 'cancel']),
+    revision: z.string().optional(),
     commands: z.array(commandSchema).optional(),
     label: z.string().optional(),
   }),

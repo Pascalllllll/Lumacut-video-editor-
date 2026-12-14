@@ -1,6 +1,6 @@
 import type { Clip, MediaAsset, Project, Sequence, Track } from '@engine/model'
 import { sourceSpan, speedAt } from '@engine/speed'
-import { framesToSeconds, secondsToFrames } from '@engine/time'
+import { fpsValue, framesToSeconds, secondsToFrames } from '@engine/time'
 import { clipEnd, clipsOnTrack, portion, sequenceDuration } from '@engine/timeline'
 import { join } from 'node:path'
 import { dbToGain } from '@engine/audio'
@@ -247,7 +247,8 @@ class GraphBuilder implements AudioGraph {
   /** One clip's sound over its timeline range: timed pieces joined, then its own effects, level, fades and pan. */
   private clipAudio(seq: Sequence, clip: Clip, depth: number): string {
     const asset = this.media(clip.mediaId)
-    const pieces = rampPieces(clip, this.out.fps).map((piece) => {
+    const fps = fpsValue(seq.fps)
+    const pieces = rampPieces(clip, fps).map((piece) => {
       const seconds = framesToSeconds(piece.duration, seq.fps)
       if (piece.speed === 0 || !asset.hasAudio || asset.kind === 'image')
         return this.gapAudio(seconds)
@@ -281,7 +282,16 @@ class GraphBuilder implements AudioGraph {
         `${pieces.map((s) => `[${s}]`).join('')}concat=n=${pieces.length}:v=0:a=1[${joined}]`,
       )
     }
-    return clipSound(this, clip.sound, joined, clip.duration, this.out.fps)
+    // Range exports and nested sequences crop the timeline without creating new fades.
+    const original = seq.clips[clip.id] ?? clip
+    return clipSound(
+      this,
+      original.sound,
+      joined,
+      original.duration,
+      fps,
+      clip.start - original.start,
+    )
   }
 
   /** Clips of a track inside [from, from + length), cut to that window, in order. */
@@ -695,6 +705,7 @@ export function buildCopyPlan(
   if (!asset || asset.kind !== 'video' || !asset.fps || asset.vfr) return null
   // Only the clip and its own linked sound, untouched, from the first frame.
   const others = clips.filter((c) => c.id !== clip.id)
+  if (others.length > 1 || sequence.tracks.find((t) => t.id === clip.trackId)?.hidden) return null
   if (
     others.some(
       (c) =>
@@ -728,10 +739,13 @@ export function buildCopyPlan(
   if (!plain(clip) || !others.every((c) => plain(c) && plainSound(c))) return null
   if (
     sequence.tracks.some(
-      (t) => t.kind === 'audio' && (t.bus.volume !== 0 || t.bus.pan !== 0 || t.bus.effects.length),
+      (t) =>
+        t.kind === 'audio' &&
+        (t.muted || t.solo || t.bus.volume !== 0 || t.bus.pan !== 0 || t.bus.effects.length),
     ) ||
     sequence.master.effects.length ||
-    sequence.master.volume !== 0
+    sequence.master.volume !== 0 ||
+    sequence.master.pan !== 0
   )
     return null
   if (

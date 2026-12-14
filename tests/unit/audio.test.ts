@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { clipGainAt, createAudioEffect, dbToGain, levelBreakpoints, panMatrix } from '@engine/audio'
 import { duckCommand, duckedVolume, speechRanges } from '@engine/ducking'
 import { execute, type HistoryState } from '@engine/history'
+import { resolveAudio } from '@engine/resolve'
 import { migrateProject } from '@engine/migrations'
 import {
   activeSequence,
@@ -128,6 +129,17 @@ describe('sound through edits', () => {
     ])
     // Keys count from each piece's start.
     expect(clips[1]!.sound.volume.keys[0]!.frame).toBe(-10)
+    const sequence = activeSequence(after.project)
+    const beforeCut = resolveAudio(after.project, sequence, 49)[0]!
+    const afterCut = resolveAudio(after.project, sequence, 50)[0]!
+    expect(afterCut.key).toBe(beforeCut.key)
+    expect(afterCut.clip.id).not.toBe(beforeCut.clip.id)
+    const right = afterCut.clip
+    const slipped = {
+      ...sequence,
+      clips: { ...sequence.clips, [right.id]: { ...right, sourceIn: right.sourceIn + 1 } },
+    }
+    expect(resolveAudio(after.project, slipped, 50)[0]!.key).not.toBe(beforeCut.key)
   })
 
   it('trimming the start moves volume keys with the sound', () => {
@@ -247,6 +259,12 @@ describe('loudness', () => {
     expect(r.integrated).toBeCloseTo(-20, 1)
     expect(r.momentary).toBeCloseTo(-20, 1)
     expect(r.peak).toBeCloseTo(-20, 1)
+    expect(meter.read().integrated).toBe(r.integrated)
+    meter.reset()
+    expect(meter.read().integrated).toBe(-Infinity)
+    const quiet = l.map((value) => value / 10)
+    meter.push(quiet, quiet)
+    expect(meter.read().integrated).toBeCloseTo(-40, 1)
   })
 
   it('leaves silence unmeasured', () => {

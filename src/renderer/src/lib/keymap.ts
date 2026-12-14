@@ -75,6 +75,15 @@ export const ACTIONS: Action[] = [
     run: () => void useSettings.getState().update({ workspace: w }),
   })),
   {
+    id: 'media.assets',
+    label: () => t('assets.command'),
+    group: 'media',
+    run: () => {
+      useEditor.setState({ browserTab: 'assets', home: false })
+      void useSettings.getState().update({ workspace: 'edit' })
+    },
+  },
+  {
     id: 'app.palette',
     label: () => t('keys.palette'),
     group: 'app',

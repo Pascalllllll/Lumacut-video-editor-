@@ -68,6 +68,7 @@ export async function exportSettingsFor(
   project: Project,
   sequenceId: string,
   options: ExportOptions = defaultExportOptions(),
+  range?: { start: number; end: number },
 ): Promise<ExportSettings> {
   const hdr = (project.sequences[sequenceId]?.hdr ?? 'sdr') !== 'sdr'
   const base: ExportSettings = {
@@ -78,7 +79,7 @@ export async function exportSettingsFor(
   }
   const target = project.sequences[sequenceId]?.loudnessTarget ?? null
   if (target === null || options.audio === 'none') return base
-  const summary = await measureLoudness(project, sequenceId)
+  const summary = await measureLoudness(project, sequenceId, range)
   // A silent mix has no loudness to correct.
   if (!Number.isFinite(summary.integrated)) return base
   return { ...base, loudness: loudnessGain(summary, target) }

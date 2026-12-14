@@ -1,24 +1,24 @@
 {
   "ffmpeg": {
-    "source": "https://github.com/BtbN/FFmpeg-Builds",
+    "source": "https://github.com/FFmpeg-Builds/FFmpeg-Builds",
     "branch": "n8.1",
-    "tag": "autobuild-2026-10-23-13-04",
+    "tag": "autobuild-2026-12-14-12-45",
     "builds": {
       "linux-x64": {
-        "file": "ffmpeg-n8.1.3-24-g92611900bb-linux64-gpl-8.1.tar.xz",
-        "sha256": "d0eb612b8994407f78413e2929cb4b073bc699c8ab79e198b31624736fdc2f93"
+        "file": "ffmpeg-n8.1.4-24-ge1b5b997de-linux64-gpl-8.1.tar.xz",
+        "sha256": "fd500452350a000e3cea0f35b15f0a65e0a25461fb83d5e2392a2c42ad444997"
       },
       "linux-arm64": {
-        "file": "ffmpeg-n8.1.3-24-g92611900bb-linuxarm64-gpl-8.1.tar.xz",
-        "sha256": "7853da3848e22eddc9a5077c7965abf62cf9e6f7ff95191b7d29f53155b5fd90"
+        "file": "ffmpeg-n8.1.4-24-ge1b5b997de-linuxarm64-gpl-8.1.tar.xz",
+        "sha256": "e4a2bf4e46bc467973fc126eba28711864d86cfb74e3aa4a814f7b21a93bf0e1"
       },
       "win32-x64": {
-        "file": "ffmpeg-n8.1.3-24-g92611900bb-win64-gpl-8.1.zip",
-        "sha256": "ec297d65145f71686498436bb7d5281f540d26fb6791072ba73b194498581b22"
+        "file": "ffmpeg-n8.1.4-24-ge1b5b997de-win64-gpl-8.1.zip",
+        "sha256": "2b65ab399e276a9406ef17200be781c50314d2e10599cc773a88e38264b47807"
       },
       "win32-arm64": {
-        "file": "ffmpeg-n8.1.3-24-g92611900bb-winarm64-gpl-8.1.zip",
-        "sha256": "eadb2b58f79288788c3f5ac5bfb65b49fc4cdaf9a2a90ecf9f9fa17c7bac9618"
+        "file": "ffmpeg-n8.1.4-24-ge1b5b997de-winarm64-gpl-8.1.zip",
+        "sha256": "ec2367ea73fa413ab5e3296197b5b128b8fd47d31210b1fffda3d04fbed6d7a0"
       }
     }
   },

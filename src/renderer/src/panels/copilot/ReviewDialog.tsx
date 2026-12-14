@@ -25,7 +25,6 @@ export function ReviewDialog() {
               type="button"
               className={`${sheet.button} ${sheet.primary}`}
               onClick={() => answerReview(true)}
-              autoFocus
             >
               {t('copilot.apply')}
             </button>

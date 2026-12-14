@@ -1,3 +1,4 @@
+import { paintMotion } from './motion'
 import { BLEND_MODES, TRANSITIONS } from '@engine/model'
 import type {
   AdjustmentItem,
@@ -597,20 +598,23 @@ export class Compositor {
       )
       return this.ingest(`title:${layer.key}`, canvas, layer.width, layer.height, true)!
     }
-    if (src.kind === 'title') {
+    if (src.kind === 'title' || src.kind === 'motion') {
       let canvas = this.titleCanvas.get(layer.key)
       if (!canvas || canvas.width !== layer.width || canvas.height !== layer.height) {
         canvas = new OffscreenCanvas(layer.width, layer.height)
         this.titleCanvas.set(layer.key, canvas)
       }
-      paintTitle(
-        canvas.getContext('2d')!,
-        src.title,
-        src.frame,
-        src.duration,
-        layer.width,
-        layer.height,
-      )
+      if (src.kind === 'motion')
+        paintMotion(canvas.getContext('2d')!, src.motion, src.seconds, layer.width, layer.height)
+      else
+        paintTitle(
+          canvas.getContext('2d')!,
+          src.title,
+          src.frame,
+          src.duration,
+          layer.width,
+          layer.height,
+        )
       return this.ingest(`title:${layer.key}`, canvas, layer.width, layer.height, true)!
     }
     const picture = frames.picture(layer)
@@ -880,11 +884,17 @@ export function scaleScene(scene: Scene, k: number): Scene {
     ...l,
     fit: l.fit * k,
     width:
-      l.source.kind === 'title' || l.source.kind === 'color' || l.source.kind === 'caption'
+      l.source.kind === 'motion' ||
+      l.source.kind === 'title' ||
+      l.source.kind === 'color' ||
+      l.source.kind === 'caption'
         ? Math.max(1, Math.round(l.width * k))
         : l.width,
     height:
-      l.source.kind === 'title' || l.source.kind === 'color' || l.source.kind === 'caption'
+      l.source.kind === 'motion' ||
+      l.source.kind === 'title' ||
+      l.source.kind === 'color' ||
+      l.source.kind === 'caption'
         ? Math.max(1, Math.round(l.height * k))
         : l.height,
     transform: { ...l.transform, x: l.transform.x * k, y: l.transform.y * k },

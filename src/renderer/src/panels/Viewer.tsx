@@ -22,6 +22,7 @@ import { EmptyState } from '../components/EmptyState'
 import { IconButton } from '../components/IconButton'
 import { Panel } from '../components/Panel'
 import { useEditor } from '../state/editor'
+import { notify } from '../state/notices'
 import { usePlayhead } from '../state/playhead'
 import { selectProject, selectSequence, useProject } from '../state/project'
 import styles from './Viewer.module.css'
@@ -70,7 +71,7 @@ export function Viewer() {
         <ProgramView />
       </div>
       <div className={styles.view} hidden={viewer !== 'source'}>
-        <SourceView />
+        <SourceView key={sourceId} />
       </div>
     </Panel.Root>
   )
@@ -129,6 +130,8 @@ function ProgramView() {
         player.show(usePlayhead.getState().frame)
     })
     const unsubscribeProxies = useEditor.subscribe((state, prev) => {
+      if (state.viewer === 'source' && prev.viewer !== 'source')
+        usePlayhead.getState().setPlaying(false)
       if (state.proxies !== prev.proxies && !usePlayhead.getState().playing)
         player.show(usePlayhead.getState().frame)
     })
@@ -145,6 +148,7 @@ function ProgramView() {
       unsubscribeProxies()
       unsubscribeSettings()
       player.dispose()
+      usePlayhead.getState().setPlaying(false)
     }
   }, [])
 
@@ -232,7 +236,16 @@ function ProgramTransport() {
   )
 }
 
+function playSource(element: HTMLVideoElement) {
+  void element.play().catch((error: unknown) => {
+    // Changing the source or pausing before the first decoded frame aborts play().
+    if (error instanceof DOMException && error.name === 'AbortError') return
+    notify('error', t('viewer.sourceError'))
+  })
+}
+
 function SourceView() {
+  const visible = useEditor((s) => s.viewer === 'source')
   const sourceId = useEditor((s) => s.sourceMediaId)
   const project = useProject(selectProject)
   const sequence = useProject(selectSequence)
@@ -252,13 +265,17 @@ function SourceView() {
   useEffect(() => {
     const v = videoRef.current
     if (!v) return
-    const toggle = () => (v.paused ? void v.play() : v.pause())
+    if (!visible) {
+      v.pause()
+      return
+    }
+    const toggle = () => (v.paused ? playSource(v) : v.pause())
     const shuttle = (e: Event) => {
       const key = (e as CustomEvent<string>).detail
       if (key === 'K') v.pause()
       else if (key === 'L') {
         v.playbackRate = v.paused ? 1 : Math.min(8, v.playbackRate * 2)
-        void v.play()
+        playSource(v)
       } else {
         v.pause()
         useEditor.setState({ sourceTime: Math.max(0, v.currentTime - 1) })
@@ -270,7 +287,7 @@ function SourceView() {
       window.removeEventListener('lumacut:source-toggle', toggle)
       window.removeEventListener('lumacut:source-shuttle', shuttle)
     }
-  }, [])
+  }, [visible, sourceId, asset?.kind])
 
   if (!asset) {
     return (
@@ -366,9 +383,12 @@ function SourceView() {
           </IconButton>
           <IconButton
             label={playing ? t('transport.pause') : t('transport.play')}
-            onClick={() =>
-              videoRef.current?.paused ? void videoRef.current.play() : videoRef.current?.pause()
-            }
+            onClick={() => {
+              const v = videoRef.current
+              if (!v) return
+              if (v.paused) playSource(v)
+              else v.pause()
+            }}
             className={styles.play}
             disabled={asset.kind === 'image'}
           >

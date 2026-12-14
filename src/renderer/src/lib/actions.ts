@@ -161,6 +161,7 @@ export async function importMedia(paths?: string[]): Promise<MediaAsset[]> {
   try {
     const result = await window.lumacut.invoke('media:import', paths ? { paths } : {})
     if (result.assets.length) {
+      useEditor.setState({ browserTab: 'media' })
       useProject.getState().dispatch({ type: 'media.add', assets: result.assets })
       await refreshProxies(result.assets)
       const rule = useSettings.getState().settings.autoProxy

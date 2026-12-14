@@ -1,5 +1,4 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -7,44 +6,51 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import type { Command } from '@engine/commands'
 import type { Project } from '@engine/model'
-import { isEditTool, runTool, toolSpecs, type ToolSession } from '../../ai/tools'
+import { runTool, toolSpecs, type ToolSession } from '../../ai/tools'
 import { mainServices } from './agent'
+import { LEGACY_VERSIONS, parseRequest, VERSIONS, type RpcRequest } from './mcp-request'
 
-/**
- * A local MCP server so other AI tools can read and edit the open project.
- * It speaks JSON-RPC over the Streamable HTTP transport (JSON responses only)
- * on 127.0.0.1, behind a bearer token. Edits go to the editor, which shows
- * them for review or applies them, depending on the user's setting.
- */
-
+/** Local MCP server. Every edit from an external client needs review. */
 export type McpHost = {
-  snapshot(): Promise<{ project: Project; sequenceId: string }>
-  /** Resolves true once the edit is applied, false if the user declined it. */
-  apply(commands: Command[], label: string): Promise<boolean>
-  exportTo(project: Project, sequenceId: string, path: string): Promise<string>
+  readOnly(): boolean
+  snapshot(signal: AbortSignal): Promise<{ project: Project; sequenceId: string; revision: string }>
+  apply(commands: Command[], label: string, revision: string, signal: AbortSignal): Promise<boolean>
+  exportTo(project: Project, sequenceId: string, path: string, signal: AbortSignal): Promise<string>
 }
 
 export type McpConfig = { port: number; token: string }
 
-const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const configFile = () => join(app.getPath('userData'), 'mcp.json')
+const readTools = new Set([
+  'get_project_summary',
+  'get_timeline',
+  'get_clip',
+  'get_transcript',
+  'search_media',
+  'search_assets',
+  'sample_frames',
+])
 
 export async function loadMcpConfig(): Promise<McpConfig> {
-  if (existsSync(configFile())) {
-    try {
-      const c = JSON.parse(await readFile(configFile(), 'utf8')) as McpConfig
-      if (typeof c.port === 'number' && typeof c.token === 'string' && c.token.length >= 32)
-        return c
-    } catch {
-      // Rewritten below.
-    }
+  try {
+    const c = JSON.parse(await readFile(configFile(), 'utf8')) as McpConfig
+    if (
+      Number.isInteger(c.port) &&
+      c.port >= 0 &&
+      c.port <= 65535 &&
+      typeof c.token === 'string' &&
+      /^[a-f0-9]{48}$/.test(c.token)
+    )
+      return c
+  } catch {
+    // Rewritten below.
   }
   return saveMcpConfig({ port: 0, token: randomBytes(24).toString('hex') })
 }
 
 async function saveMcpConfig(c: McpConfig): Promise<McpConfig> {
-  const tmp = `${configFile()}.${process.pid}.tmp`
-  await writeFile(tmp, JSON.stringify(c), { mode: 0o600 })
+  const tmp = `${configFile()}.${randomBytes(8).toString('hex')}.tmp`
+  await writeFile(tmp, JSON.stringify(c), { flag: 'wx', mode: 0o600 })
   await rename(tmp, configFile())
   return c
 }
@@ -64,31 +70,46 @@ export function mcpAddress(): McpConfig | null {
 export async function startMcp(host: McpHost): Promise<McpConfig> {
   if (server && current) return current
   const config = await loadMcpConfig()
-  const srv = createServer((req, res) => void handle(req, res, host))
+  const srv = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (req, res) => {
+    if (server !== srv) return send(res, 503)
+    void handle(req, res, host).catch(() => {
+      if (!res.headersSent) send(res, 500)
+    })
+  })
+  srv.maxConnections = 32
   const listen = (port: number) =>
     new Promise<number>((resolve, reject) => {
       srv.once('error', reject)
-      srv.listen(port, '127.0.0.1', () => resolve((srv.address() as AddressInfo).port))
+      srv.listen(port, '127.0.0.1', () => {
+        srv.off('error', reject)
+        resolve((srv.address() as AddressInfo).port)
+      })
     })
-  let port: number
   try {
-    port = await listen(config.port)
-  } catch {
-    // The saved port is taken; take any free one and remember it.
-    port = await listen(0)
+    const port = await listen(config.port).catch(() => listen(0))
+    current = await saveMcpConfig({ port, token: config.token })
+    server = srv
+    return current
+  } catch (error) {
+    srv.close()
+    throw error
   }
-  server = srv
-  current = port === config.port ? config : await saveMcpConfig({ ...config, port })
-  return current
 }
 
 export async function stopMcp() {
   const srv = server
   server = null
-  if (srv) await new Promise<void>((r) => srv.close(() => r()))
+  current = null
+  if (srv)
+    await new Promise<void>((resolve) => {
+      srv.close(() => resolve())
+      srv.closeAllConnections()
+    })
 }
 
 function send(res: ServerResponse, status: number, body?: unknown) {
+  if (res.destroyed) return
+  res.setHeader('cache-control', 'no-store')
   res.writeHead(status, body === undefined ? {} : { 'content-type': 'application/json' })
   res.end(body === undefined ? undefined : JSON.stringify(body))
 }
@@ -100,16 +121,12 @@ function authorized(req: IncomingMessage): boolean {
   return given.length === expected.length && expected.length > 0 && timingSafeEqual(given, expected)
 }
 
-/** Browsers send an Origin; only local pages may call (guards against DNS rebinding). */
+/** Native clients have no Origin. Restrict browser requests to the server's own origin. */
 function originAllowed(req: IncomingMessage): boolean {
-  const origin = req.headers.origin
-  if (!origin) return true
-  try {
-    const host = new URL(origin).hostname
-    return host === '127.0.0.1' || host === 'localhost'
-  } catch {
-    return false
-  }
+  const { origin, host } = req.headers
+  const port = req.socket.localPort
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return false
+  return origin === undefined || origin === `http://${host}`
 }
 
 async function readBody(req: IncomingMessage): Promise<string> {
@@ -123,13 +140,6 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-type RpcRequest = {
-  jsonrpc: '2.0'
-  id?: string | number
-  method: string
-  params?: Record<string, unknown>
-}
-
 async function handle(req: IncomingMessage, res: ServerResponse, host: McpHost) {
   if (!originAllowed(req)) return send(res, 403)
   if (req.url !== '/mcp') return send(res, 404)
@@ -138,9 +148,11 @@ async function handle(req: IncomingMessage, res: ServerResponse, host: McpHost) 
     return send(res, 405)
   }
   if (!authorized(req)) return send(res, 401, { error: 'unauthorized' })
-  let msg: RpcRequest
+  if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+    return send(res, 415)
+  let input: unknown
   try {
-    msg = JSON.parse(await readBody(req)) as RpcRequest
+    input = JSON.parse(await readBody(req))
   } catch {
     return send(res, 400, {
       jsonrpc: '2.0',
@@ -148,81 +160,136 @@ async function handle(req: IncomingMessage, res: ServerResponse, host: McpHost) 
       error: { code: -32700, message: 'Parse error' },
     })
   }
-  // Notifications and responses get no reply body.
-  if (msg.id === undefined || msg.id === null) return send(res, 202)
+  const parsed = parseRequest(input, req.headers)
+  if ('error' in parsed) return send(res, 400, parsed.error)
+  const { msg, modern } = parsed
+  if (msg.id === undefined) return send(res, 202)
+  const controller = new AbortController()
+  res.once('close', () => controller.abort())
+  if (res.destroyed || !authorized(req)) return send(res, 401)
   try {
-    const result = await dispatch(msg, host)
+    const result = await dispatch(msg, host, controller.signal)
+    if (modern) {
+      Object.assign(result, {
+        resultType: 'complete',
+        _meta: { 'io.modelcontextprotocol/serverInfo': serverInfo() },
+      })
+    }
     send(res, 200, { jsonrpc: '2.0', id: msg.id, result })
   } catch (error) {
-    const rpc = error as { code?: number }
-    send(res, 200, {
+    const code = error instanceof RpcError ? error.code : -32603
+    const message =
+      error instanceof RpcError ? error.message : 'Lumacut could not complete the request.'
+    send(res, modern && code === -32601 ? 404 : 200, {
       jsonrpc: '2.0',
       id: msg.id,
-      error: {
-        code: rpc.code ?? -32603,
-        message: error instanceof Error ? error.message : String(error),
-      },
+      error: { code, message },
     })
   }
 }
 
-function rpcError(code: number, message: string) {
-  return Object.assign(new Error(message), { code })
+class RpcError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+  ) {
+    super(message)
+  }
 }
 
-async function dispatch(msg: RpcRequest, host: McpHost): Promise<unknown> {
+const serverInfo = () => ({ name: 'lumacut', version: app.getVersion() })
+const instructions =
+  'Lumacut works with the project open in the editor. Call get_timeline first for clip ids. Times are seconds. Send one edit at a time and wait for the user to review it in Lumacut.'
+
+let editing = false
+let activeCalls = 0
+
+async function dispatch(msg: RpcRequest, host: McpHost, signal: AbortSignal) {
   switch (msg.method) {
+    case 'server/discover':
+      return { supportedVersions: VERSIONS, capabilities: { tools: {} }, instructions }
     case 'initialize': {
-      const asked = String(msg.params?.['protocolVersion'] ?? '')
+      const asked = msg.params?.['protocolVersion']
       return {
-        protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+        protocolVersion:
+          typeof asked === 'string' && LEGACY_VERSIONS.includes(asked) ? asked : LEGACY_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'lumacut', version: app.getVersion() },
-        instructions:
-          'Lumacut edits the project open in the editor. Call get_timeline first for clip ids. Times are seconds. Edits may wait for the user to approve them in Lumacut.',
+        serverInfo: serverInfo(),
+        instructions,
       }
     }
     case 'ping':
       return {}
     case 'tools/list':
       return {
-        tools: toolSpecs().map((t) => ({
-          name: t.name,
-          description: t.description,
-          inputSchema: t.parameters,
-          annotations: { readOnlyHint: !isEditTool(t.name) },
-        })),
+        tools: toolSpecs()
+          .filter((t) => !host.readOnly() || readTools.has(t.name))
+          .map((t) => ({
+            name: t.name,
+            description:
+              t.name === 'export'
+                ? 'Ask the user where to export an MP4. Supply a suggested filename in path.'
+                : t.description,
+            inputSchema: t.parameters,
+            annotations: { readOnlyHint: readTools.has(t.name) },
+          })),
       }
     case 'tools/call': {
-      const name = String(msg.params?.['name'] ?? '')
-      const args = msg.params?.['arguments'] ?? {}
-      const { project, sequenceId } = await host.snapshot()
-      const session: ToolSession = {
-        project,
-        sequenceId,
-        commands: [],
-        services: { ...mainServices(), exportTo: (p, s, path) => host.exportTo(p, s, path) },
-        exportAfterApply: false,
-      }
-      const r = await runTool(session, name, args)
-      let text = r.text
-      let isError = r.error ?? false
-      if (!isError && session.commands.length) {
-        const applied = await host.apply(session.commands, name.replace(/_/g, ' '))
-        if (!applied) {
-          text = 'The user declined this change in Lumacut. Nothing was changed.'
-          isError = true
+      const name = msg.params?.['name']
+      if (typeof name !== 'string' || !name) throw new RpcError(-32602, 'A tool name is required.')
+      const read = readTools.has(name)
+      if (!read && host.readOnly()) throw new RpcError(-32602, 'Lumacut MCP is read-only.')
+      if (!read && editing) throw new RpcError(-32602, 'Wait for the pending edit to finish.')
+      // Snapshots clone the entire timeline. Bound both memory use and the
+      // number of concurrent frame extraction jobs on large projects.
+      if (activeCalls >= 4) throw new RpcError(-32000, 'Lumacut is busy. Try again shortly.')
+      activeCalls++
+      if (!read) editing = true
+      try {
+        const { project, sequenceId, revision } = await host.snapshot(signal)
+        signal.throwIfAborted()
+        const session: ToolSession = {
+          project,
+          sequenceId,
+          commands: [],
+          services: {
+            ...mainServices(),
+            exportTo: (p, s, path) => host.exportTo(p, s, path, signal),
+          },
+          exportAfterApply: false,
         }
-      }
-      return {
-        content: [
-          { type: 'text', text },
-          ...(r.images ?? []).map((data) => ({ type: 'image', data, mimeType: 'image/jpeg' })),
-        ],
-        isError,
+        const r = await runTool(session, name, msg.params?.['arguments'] ?? {})
+        signal.throwIfAborted()
+        if (!r.error && session.commands.length) {
+          if (
+            read ||
+            host.readOnly() ||
+            !(await host.apply(session.commands, name.replace(/_/g, ' '), revision, signal))
+          ) {
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: 'This edit was declined or the project changed. Nothing was applied.',
+                },
+              ],
+              isError: true,
+            }
+          }
+        }
+        return {
+          content: [
+            { type: 'text', text: r.text },
+            ...(r.images ?? []).map((data) => ({ type: 'image', data, mimeType: 'image/jpeg' })),
+          ],
+          isError: r.error ?? false,
+        }
+      } finally {
+        activeCalls--
+        if (!read) editing = false
       }
     }
     default:
-      throw rpcError(-32601, `Method not found: ${msg.method}`)
+      throw new RpcError(-32601, 'Method not found')
   }
 }

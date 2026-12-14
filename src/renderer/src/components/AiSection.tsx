@@ -5,6 +5,7 @@ import type { Settings } from '@shared/settings'
 import { t, td } from '../i18n'
 import { notify } from '../state/notices'
 import { useSettings } from '../state/settings'
+import { McpSection } from './McpSection'
 import styles from './SettingsDialog.module.css'
 
 const message = (error: unknown) =>
@@ -23,16 +24,12 @@ export function AiSection() {
   // The model list belongs to the provider and address it was loaded from.
   const [loaded, setLoaded] = useState<{ from: string; list: string[] }>({ from: '', list: [] })
   const [checking, setChecking] = useState(false)
-  const [mcp, setMcp] = useState<IpcResponse<'mcp:status'> | null>(null)
   const provider = ai.provider
   const info = provider ? PROVIDERS[provider] : null
 
   useEffect(() => {
     void window.lumacut.invoke('ai:keys').then(setKeys)
   }, [])
-  useEffect(() => {
-    void window.lumacut.invoke('mcp:status').then(setMcp)
-  }, [ai.mcp])
   const source = `${provider ?? ''} ${ai.baseUrl}`
   const models = loaded.from === source ? loaded.list : []
 
@@ -60,10 +57,6 @@ export function AiSection() {
     } catch (error) {
       notify('error', message(error))
     }
-  }
-  const copy = (text: string) => {
-    void navigator.clipboard.writeText(text)
-    notify('info', t('ai.copied'))
   }
   const hasKey = provider ? (keys?.set.includes(provider) ?? false) : false
   const blocked = provider && ai.localOnly && !staysLocal(provider, ai.baseUrl)
@@ -201,78 +194,7 @@ export function AiSection() {
           <span className={styles.modelMeta}>{t('ai.applyAutoHint')}</span>
         </span>
       </label>
-      <label className={styles.checkRow}>
-        <input
-          type="checkbox"
-          checked={ai.mcp}
-          onChange={(e) =>
-            // The server starts or stops before the settings call returns; then read its address.
-            void update({ ai: { ...ai, mcp: e.target.checked } })
-              .then(() => window.lumacut.invoke('mcp:status'))
-              .then(setMcp)
-          }
-        />
-        <span>
-          {t('ai.mcp')}
-          <span className={styles.modelMeta}>{t('ai.mcpHint')}</span>
-        </span>
-      </label>
-      {ai.mcp && mcp?.running && mcp.url && mcp.token ? (
-        <div className={styles.mcp}>
-          <p className={styles.modelMeta}>{t('ai.mcpAt', { url: mcp.url })}</p>
-          <div className={styles.inlineGroup}>
-            <button
-              type="button"
-              className={styles.button}
-              onClick={() =>
-                copy(
-                  `claude mcp add --transport http lumacut ${mcp.url} --header "Authorization: Bearer ${mcp.token}"`,
-                )
-              }
-            >
-              {t('ai.copyClaudeCode')}
-            </button>
-            <button
-              type="button"
-              className={styles.button}
-              onClick={() =>
-                copy(
-                  JSON.stringify(
-                    {
-                      mcpServers: {
-                        lumacut: {
-                          command: mcp.stdio.command,
-                          args: mcp.stdio.args,
-                          env: mcp.stdio.env,
-                        },
-                      },
-                    },
-                    null,
-                    2,
-                  ),
-                )
-              }
-            >
-              {t('ai.copyStdio')}
-            </button>
-            <button type="button" className={styles.button} onClick={() => copy(mcp.token!)}>
-              {t('ai.copyToken')}
-            </button>
-            <button
-              type="button"
-              className={styles.button}
-              onClick={() =>
-                void window.lumacut
-                  .invoke('mcp:new-token')
-                  .then(() => window.lumacut.invoke('mcp:status'))
-                  .then(setMcp)
-              }
-            >
-              {t('ai.newToken')}
-            </button>
-          </div>
-        </div>
-      ) : null}
+      <McpSection />
     </section>
   )
 }

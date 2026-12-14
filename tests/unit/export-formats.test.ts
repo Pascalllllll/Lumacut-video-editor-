@@ -203,4 +203,19 @@ describe.skipIf(!existsSync(ffmpeg))('export formats', () => {
       ),
     ).toBeNull()
   })
+
+  it('never bypasses the mixer when a track is muted, soloed or panned', () => {
+    const { p, seq } = project()
+    const settings = { ...defaultExportSettings, options: presetOptions('youtube') }
+    const copy = () => buildCopyPlan(p, seq, 'out.mp4', settings, { video: 'h264', audio: 'aac' })
+    const track = seq.tracks.find((t) => t.kind === 'audio')!
+    track.muted = true
+    expect(copy()).toBeNull()
+    track.muted = false
+    seq.tracks.push({ ...track, id: 'empty', solo: true })
+    expect(copy()).toBeNull()
+    seq.tracks.pop()
+    seq.master.pan = 0.5
+    expect(copy()).toBeNull()
+  })
 })

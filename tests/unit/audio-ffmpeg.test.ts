@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { clipGainAt, createAudioEffect, panMatrix } from '@engine/audio'
+import { presetOptions } from '@shared/export'
 import {
   activeSequence,
   createClip,
@@ -375,6 +376,40 @@ describe.skipIf(!existsSync(ffmpeg))('exported sound', () => {
     )
     return Number(/I:\s+(-?[\d.]+) LUFS/.exec(res.stderr)![1])
   }
+
+  it('a range export keeps the original fades at their timeline positions', () => {
+    const { p, seq } = project(null)
+    const clip = Object.values(seq.clips).find((c) => c.mediaId === 'v')!
+    clip.sound = { ...defaultSound(), fadeIn: 25, fadeOut: 25 }
+    seq.clips = { [clip.id]: clip }
+    const exportSamples = (name: string, range?: { start: number; end: number }) => {
+      const out = join(dir, name)
+      const plan = buildExportPlan(
+        p,
+        seq,
+        out,
+        {
+          ...defaultExportSettings,
+          options: presetOptions('audio'),
+        },
+        range,
+      )
+      execFileSync(ffmpeg, plan.args, { stdio: 'pipe' })
+      return execFileSync(ffmpeg, ['-v', 'error', '-i', out, '-ac', '1', '-f', 's16le', '-'])
+    }
+    const full = exportSamples('full.wav')
+    for (const start of [10, 60, 120]) {
+      const end = start + 20
+      const sample = exportSamples(`range-${start}.wav`, { start, end })
+      const bytesPerFrame = (2 * RATE) / 25
+      const expected = full.subarray(start * bytesPerFrame, end * bytesPerFrame)
+      expect(sample.length).toBe(expected.length)
+      let worst = 0
+      for (let i = 0; i < sample.length; i += 2)
+        worst = Math.max(worst, Math.abs(sample.readInt16LE(i) - expected.readInt16LE(i)))
+      expect(worst).toBeLessThanOrEqual(1)
+    }
+  })
 
   for (const target of [-14, -16, -23]) {
     it(`a mix with effects and reverb exports at ${target} LUFS within 0.5 LU`, async () => {

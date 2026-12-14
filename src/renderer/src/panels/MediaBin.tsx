@@ -3,6 +3,11 @@ import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
   AudioLines,
+  FolderOpen,
+  Blend,
+  Sparkles,
+  Type,
+  LibraryBig,
   Clapperboard,
   Film,
   Image as ImageIcon,
@@ -14,6 +19,7 @@ import { assetSeconds } from '@engine/media'
 import { activeSequence, type MediaAsset } from '@engine/model'
 import { clipsOnTrack, clipEnd } from '@engine/timeline'
 import { t, td } from '../i18n'
+import { AssetBrowser } from './AssetBrowser'
 import { Library } from './Library'
 import {
   createMulticam,
@@ -34,6 +40,14 @@ import { selectProject, useProject } from '../state/project'
 import { selectMedia, useSelectedMedia } from '../state/selection'
 import menu from './timeline/Timeline.module.css'
 import styles from './MediaBin.module.css'
+
+const tabs = {
+  media: FolderOpen,
+  assets: LibraryBig,
+  effects: Sparkles,
+  transitions: Blend,
+  generators: Type,
+}
 
 export const MEDIA_DRAG_TYPE = 'application/x-lumacut-media'
 
@@ -68,7 +82,7 @@ export function MediaBin() {
   const importing = useProject((s) => s.importing)
   const [query, setQuery] = useState('')
   const [dropping, setDropping] = useState(false)
-  const [tab, setTab] = useState<'media' | 'effects' | 'transitions' | 'generators'>('media')
+  const tab = useEditor((s) => s.browserTab)
   const [filter, setFilter] = useState<Filter>('all')
   const [view, setView] = useState<'grid' | 'list'>('grid')
   const missing = useEditor((s) => s.missing)
@@ -82,13 +96,15 @@ export function MediaBin() {
     [project.sequences],
   )
   const assets = useMemo(() => {
-    const all = Object.values(project.media).sort((a, b) =>
-      (a.kind === 'sequence') === (b.kind === 'sequence')
-        ? a.importedAt.localeCompare(b.importedAt)
-        : a.kind === 'sequence'
-          ? -1
-          : 1,
-    )
+    const all = Object.values(project.media)
+      .filter((a) => a.generator !== 'motion')
+      .sort((a, b) =>
+        (a.kind === 'sequence') === (b.kind === 'sequence')
+          ? a.importedAt.localeCompare(b.importedAt)
+          : a.kind === 'sequence'
+            ? -1
+            : 1,
+      )
     const q = query.trim().toLowerCase()
     return all
       .filter((a) => FILTERS[filter](a, { used, missing }))
@@ -99,82 +115,95 @@ export function MediaBin() {
           a.tags.some((tag) => tag.toLowerCase().includes(q)),
       )
   }, [project.media, query, filter, used, missing])
-  const files = Object.values(project.media).filter((m) => m.kind !== 'sequence').length
+  const files = Object.values(project.media).filter(
+    (m) => m.kind !== 'sequence' && m.generator !== 'motion',
+  ).length
 
   return (
     <Panel.Root label={t('panel.media')} area="media">
       <Panel.Header>
         <div className={styles.tabs} role="tablist" aria-label={t('library.tabs')}>
-          {(['media', 'effects', 'transitions', 'generators'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              className={styles.tab}
-              onClick={() => setTab(k)}
-            >
-              {td(`library.tab.${k}`)}
-            </button>
-          ))}
-        </div>
-        <div className={styles.headerButtons} hidden={tab !== 'media'}>
-          <IconButton
-            label={t('media.newSequence')}
-            onClick={newSequence}
-            className={styles.headerButton}
-          >
-            <Clapperboard size={15} strokeWidth={1.6} />
-          </IconButton>
-          <IconButton
-            label={t('media.import')}
-            onClick={() => void importMedia()}
-            className={styles.headerButton}
-          >
-            <Plus size={15} strokeWidth={1.6} />
-          </IconButton>
-          <Menu.Root>
-            <Menu.Trigger asChild>
-              <IconButton label={t('media.more')} className={styles.headerButton}>
-                <MoreHorizontal size={15} strokeWidth={1.6} />
-              </IconButton>
-            </Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Content className={menu.menu} align="end">
-                <Menu.RadioGroup value={view} onValueChange={(v) => setView(v as 'grid' | 'list')}>
-                  <Menu.RadioItem value="grid" className={menu.menuItem}>
-                    {t('media.viewGrid')}
-                  </Menu.RadioItem>
-                  <Menu.RadioItem value="list" className={menu.menuItem}>
-                    {t('media.viewList')}
-                  </Menu.RadioItem>
-                </Menu.RadioGroup>
-                <Menu.Separator className={menu.menuSeparator} />
-                <Menu.Item className={menu.menuItem} onSelect={() => void locateMissing()}>
-                  {t('media.locate')}
-                </Menu.Item>
-                <Menu.Item className={menu.menuItem} onSelect={() => void collectFiles()}>
-                  {t('media.collectMenu')}
-                </Menu.Item>
-              </Menu.Content>
-            </Menu.Portal>
-          </Menu.Root>
+          {(Object.keys(tabs) as (keyof typeof tabs)[]).map((k) => {
+            const Icon = tabs[k]
+            return (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                className={styles.tab}
+                title={td(`library.tab.${k}`)}
+                aria-label={td(`library.tab.${k}`)}
+                onClick={() => useEditor.setState({ browserTab: k })}
+              >
+                <Icon aria-hidden size={15} strokeWidth={1.7} />
+                <span>{td(`library.tab.${k}`)}</span>
+              </button>
+            )
+          })}
         </div>
       </Panel.Header>
       {tab !== 'media' ? (
         <Panel.Body>
-          <Library kind={tab} />
+          {tab === 'assets' ? <AssetBrowser /> : <Library key={tab} kind={tab} />}
         </Panel.Body>
       ) : null}
       <div className={styles.searchRow} hidden={tab !== 'media'}>
-        <input
-          type="search"
-          className={styles.search}
-          placeholder={t('media.search')}
-          aria-label={t('media.search')}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div className={styles.searchControls}>
+          <input
+            type="search"
+            className={styles.search}
+            placeholder={t('media.search')}
+            aria-label={t('media.search')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className={styles.headerButtons} hidden={tab !== 'media'}>
+            <IconButton
+              label={t('media.newSequence')}
+              onClick={newSequence}
+              className={styles.headerButton}
+            >
+              <Clapperboard size={15} strokeWidth={1.6} />
+            </IconButton>
+            <IconButton
+              label={t('media.import')}
+              onClick={() => void importMedia()}
+              className={styles.headerButton}
+            >
+              <Plus size={15} strokeWidth={1.6} />
+            </IconButton>
+            <Menu.Root>
+              <Menu.Trigger asChild>
+                <IconButton label={t('media.more')} className={styles.headerButton}>
+                  <MoreHorizontal size={15} strokeWidth={1.6} />
+                </IconButton>
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Content className={menu.menu} align="end">
+                  <Menu.RadioGroup
+                    value={view}
+                    onValueChange={(v) => setView(v as 'grid' | 'list')}
+                  >
+                    <Menu.RadioItem value="grid" className={menu.menuItem}>
+                      {t('media.viewGrid')}
+                    </Menu.RadioItem>
+                    <Menu.RadioItem value="list" className={menu.menuItem}>
+                      {t('media.viewList')}
+                    </Menu.RadioItem>
+                  </Menu.RadioGroup>
+                  <Menu.Separator className={menu.menuSeparator} />
+                  <Menu.Item className={menu.menuItem} onSelect={() => void locateMissing()}>
+                    {t('media.locate')}
+                  </Menu.Item>
+                  <Menu.Item className={menu.menuItem} onSelect={() => void collectFiles()}>
+                    {t('media.collectMenu')}
+                  </Menu.Item>
+                </Menu.Content>
+              </Menu.Portal>
+            </Menu.Root>
+          </div>
+        </div>
         <div className={styles.filters} role="group" aria-label={t('media.filter')}>
           {(Object.keys(FILTERS) as Filter[])
             .filter((f) => f !== 'missing' || Object.keys(missing).length > 0)

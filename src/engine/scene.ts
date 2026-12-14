@@ -1,3 +1,4 @@
+import { motionById, type Motion } from './motion'
 import { applyEase, evaluate, evaluateVector } from './animation'
 import { EFFECTS_BY_TYPE, paramOf } from './effects'
 import { assetFrames } from './media'
@@ -30,6 +31,7 @@ export type LayerSource =
       rangeStart: number
     }
   | { kind: 'title'; title: Title; frame: number; duration: number }
+  | { kind: 'motion'; motion: Motion; seconds: number }
   | { kind: 'color'; color: string }
   | { kind: 'nested'; scene: Scene }
   /** The sequence's caption on screen; `frame` places the karaoke highlight. */
@@ -197,6 +199,21 @@ function clipLayer(
     w > 0 && h > 0 ? Math.min(seq.width / w, seq.height / h) : 1
 
   if (asset.kind === 'generator') {
+    if (asset.generator === 'motion') {
+      const motion = motionById.get(asset.motionId ?? '')
+      if (!motion) return null
+      return {
+        ...base,
+        source: {
+          kind: 'motion',
+          motion,
+          seconds: framesToSeconds(sourceFrameAt(clip, offset), seq.fps),
+        },
+        width: seq.width,
+        height: seq.height,
+        fit: 1,
+      }
+    }
     if (asset.generator === 'adjustment')
       return { kind: 'adjustment', key, effects, opacity: transform.opacity, masks }
     if (asset.generator === 'title' && clip.title) {

@@ -21,6 +21,7 @@ export default defineConfig({
         input: {
           index: resolve('src/main/index.ts'),
           'ai-worker': resolve('src/main/ai-worker.ts'),
+          'sound-worker': resolve('src/main/sound-worker.ts'),
           'mcp-stdio': resolve('src/main/mcp-stdio.ts'),
         },
       },

@@ -79,6 +79,8 @@ const migrations: Record<number, Migration> = {
   5: (raw) => raw,
   /** 6 -> 7: media ratings and tags, with defaults. */
   6: (raw) => raw,
+  /** 7 -> 8: optional motion generators. Older projects use none. */
+  7: (raw) => raw,
 }
 
 export class ProjectFormatError extends Error {}

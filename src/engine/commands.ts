@@ -37,8 +37,21 @@ import {
 const id = z.string()
 const frame = z.number().int().nonnegative()
 
-const trackPatch = trackSchema
-  .pick({
+// Zod's partial() still populates fields with defaults. Commands crossing IPC
+// must only change the requested keys (e.g. a grade must preserve clip sound).
+function patchOf<S extends z.ZodObject>(schema: S) {
+  return z.object(
+    Object.fromEntries(
+      Object.entries(schema.shape).map(([key, field]) => [
+        key,
+        z.optional((field instanceof z.ZodDefault ? field.unwrap() : field) as z.ZodType),
+      ]),
+    ),
+  ) as unknown as z.ZodType<Partial<z.infer<S>>>
+}
+
+const trackPatch = patchOf(
+  trackSchema.pick({
     name: true,
     locked: true,
     muted: true,
@@ -47,13 +60,13 @@ const trackPatch = trackSchema
     height: true,
     bus: true,
     role: true,
-  })
-  .partial()
-const clipPatch = clipSchema
-  .pick({ angle: true, groupId: true, linkId: true, mediaId: true })
-  .partial()
-const lookPatch = clipSchema
-  .pick({
+  }),
+)
+const clipPatch = patchOf(
+  clipSchema.pick({ angle: true, groupId: true, linkId: true, mediaId: true }),
+)
+const lookPatch = patchOf(
+  clipSchema.pick({
     transform: true,
     blend: true,
     effects: true,
@@ -62,15 +75,20 @@ const lookPatch = clipSchema
     color: true,
     grade: true,
     sound: true,
-  })
-  .partial()
+  }),
+)
 // Path and size change when a missing file is relinked or files are collected.
-const mediaPatch = mediaAssetSchema
-  .pick({ name: true, marks: true, rating: true, tags: true, path: true, size: true })
-  .partial()
-const markerPatch = markerSchema
-  .pick({ frame: true, name: true, note: true, color: true })
-  .partial()
+const mediaPatch = patchOf(
+  mediaAssetSchema.pick({
+    name: true,
+    marks: true,
+    rating: true,
+    tags: true,
+    path: true,
+    size: true,
+  }),
+)
+const markerPatch = patchOf(markerSchema.pick({ frame: true, name: true, note: true, color: true }))
 const settingsPatch = z.object({
   name: z.string().min(1).max(200).optional(),
   width: z.number().int().min(16).max(16384).optional(),
@@ -187,7 +205,7 @@ export const commandSchema: z.ZodType<Command> = z.lazy(() =>
       type: z.literal('transition.update'),
       sequenceId: id,
       transitionId: id,
-      patch: transitionSchema.pick({ type: true, duration: true, ease: true }).partial(),
+      patch: patchOf(transitionSchema.pick({ type: true, duration: true, ease: true })),
     }),
     z.object({ type: z.literal('transition.remove'), sequenceId: id, transitionIds: z.array(id) }),
     z.object({

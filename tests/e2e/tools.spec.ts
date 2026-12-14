@@ -190,6 +190,8 @@ test('J, K and L shuttle playback', async ({ app, page }) => {
   await expect(page.getByText('2×')).toBeVisible()
   await page.keyboard.press('k')
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
+  // A slow first decode can leave K at frame zero. Give reverse playback room.
+  await page.keyboard.press('End')
   await page.keyboard.press('j')
   await expect(page.getByText('−1×')).toBeVisible()
   await page.keyboard.press('k')

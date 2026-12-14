@@ -34,18 +34,17 @@ const BTBN_NAMES = {
 }
 
 async function repin(manifest) {
-  const { branch } = manifest.ffmpeg
-  const res = await fetch('https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=5', {
+  const { branch, source } = manifest.ffmpeg
+  const repo = new URL(source).pathname
+  const res = await fetch(`https://api.github.com/repos${repo}/releases?per_page=5`, {
     headers: { 'User-Agent': 'lumacut-fetch-binaries' },
   })
   if (!res.ok) throw new Error(`GitHub API answered ${res.status}`)
   const release = (await res.json()).find((r) => r.tag_name.startsWith('autobuild-'))
   if (!release) throw new Error('No autobuild release found')
-  const sums = await (
-    await fetch(
-      `https://github.com/BtbN/FFmpeg-Builds/releases/download/${release.tag_name}/checksums.sha256`,
-    )
-  ).text()
+  const checksums = await fetch(`${source}/releases/download/${release.tag_name}/checksums.sha256`)
+  if (!checksums.ok) throw new Error(`SHA-256 manifest unavailable (HTTP ${checksums.status})`)
+  const sums = await checksums.text()
   const builds = {}
   for (const [key, name] of Object.entries(BTBN_NAMES)) {
     const re = new RegExp(
@@ -143,7 +142,9 @@ async function main() {
   if (
     existsSync(stamp) &&
     (await readFile(stamp, 'utf8')).trim() === fingerprint &&
-    existsSync(join(outDir, `ffmpeg${exe}`))
+    existsSync(join(outDir, `ffmpeg${exe}`)) &&
+    existsSync(join(outDir, `ffprobe${exe}`)) &&
+    existsSync(join(outDir, 'FFMPEG_LICENSE.txt'))
   ) {
     console.log(`FFmpeg for ${target} is already in place (${label}).`)
     return

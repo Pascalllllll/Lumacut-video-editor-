@@ -138,11 +138,14 @@ export function clipSound(
   input: string,
   duration: number,
   fps: number,
+  offset = 0,
 ): string {
   let cur = effectChain(graph, sound.effects, input)
   const filters: string[] = []
   const expr = levelExpression(sound, duration, fps)
   const animated = sound.volume.keys.length > 0
+  const shifted = offset > 0 && (animated || sound.fadeIn > 0 || sound.fadeOut > 0)
+  if (shifted) filters.push(`asetpts=PTS+${num(offset / fps)}/TB`)
   if (animated) filters.push(`volume='${expr}':eval=frame`)
   else if (expr !== '1') filters.push(`volume=${expr}`)
   if (sound.fadeIn > 0) filters.push(`afade=t=in:st=0:d=${num(sound.fadeIn / fps)}:curve=tri`)
@@ -150,6 +153,7 @@ export function clipSound(
     filters.push(
       `afade=t=out:st=${num((duration - sound.fadeOut) / fps)}:d=${num(sound.fadeOut / fps)}:curve=tri`,
     )
+  if (shifted) filters.push('asetpts=PTS-STARTPTS')
   const pan = panFilter(sound.pan)
   if (pan) filters.push(pan)
   if (filters.length) {

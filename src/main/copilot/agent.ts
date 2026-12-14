@@ -12,6 +12,8 @@ import { frameJpeg, findSilences, transcribe } from '../ai-service'
 import { frameStatsAt } from '../analysis-service'
 import { waveform, WAVEFORM_RATE } from '../media-service'
 import { modelReady } from '../models-service'
+import { prepareSound } from '../sound-library'
+import { allowMediaPaths } from '../media-protocol'
 import { getKey } from './keys'
 import { createConversation, ProviderError, type Conversation, type ToolOutcome } from './providers'
 
@@ -26,6 +28,11 @@ When you finish, reply in two or three plain sentences saying what you changed.`
 /** Services the tools use, backed by FFmpeg and the local models. */
 export function mainServices(): ToolServices {
   return {
+    prepareSound: async (id) => {
+      const asset = await prepareSound(id)
+      allowMediaPaths([asset.path])
+      return asset
+    },
     // The more accurate model when it is downloaded.
     transcribe: (asset, language) =>
       transcribe(

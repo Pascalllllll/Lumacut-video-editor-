@@ -14,6 +14,9 @@ import { duckCommand, DEFAULT_DUCK, type Envelope } from '@engine/ducking'
 import { bladeCommand, generatorCommand, placementClips, transitionCommand } from '@engine/edits'
 import { createEffect, EFFECTS } from '@engine/effects'
 import { LOOK_IDS } from '@engine/looks'
+import { libraryPlacement, motionAsset } from '@engine/library'
+import { motionById, motionName, motions } from '@engine/motion'
+import { soundLibrary } from '@shared/soundLibrary'
 import {
   activeSequence,
   AUDIO_EFFECTS,
@@ -41,6 +44,7 @@ import { clipEnd, companions, sequenceDuration } from '@engine/timeline'
 
 /** Slow or system work the tools ask the host to do. */
 export type ToolServices = {
+  prepareSound(id: string): Promise<MediaAsset>
   transcribe(asset: MediaAsset, language: string | null): Promise<SourceWord[]>
   /** Quiet stretches of the mix, in seconds. */
   silences(
@@ -271,6 +275,83 @@ export const TOOLS: ToolDef[] = [
             size: m.width ? `${m.width}x${m.height}` : null,
           })),
       )
+    },
+  }),
+  t({
+    name: 'search_assets',
+    description:
+      'Search built-in music, sound effects and motion graphics by title, style or kind. Returns asset IDs for add_asset and durations in seconds.',
+    schema: z.object({
+      query: z.string().max(120).default(''),
+      kind: z.enum(['music', 'sfx', 'motion']).optional(),
+    }),
+    edits: false,
+    run: (_s, { query, kind }) => {
+      const terms = query.toLowerCase().trim().split(/\s+/)
+      const catalog = [
+        ...soundLibrary(),
+        ...motions.map((m) => ({
+          id: m.id,
+          title: motionName(m),
+          kind: 'motion',
+          duration: 5,
+          style: m.overlay ? 'Overlay' : 'Background',
+        })),
+      ]
+      return json(
+        catalog.filter((item) => {
+          if (kind && item.kind !== kind) return false
+          const text = [item.id, item.title, item.kind, item.style].join(' ').toLowerCase()
+          return terms.every((term) => text.includes(term))
+        }),
+      )
+    },
+  }),
+  t({
+    name: 'add_asset',
+    description:
+      'Place an asset from search_assets at a time in seconds without overwriting clips. Set trim_music to shorten music to the visible video and fade its end.',
+    schema: z.strictObject({
+      asset_id: z
+        .string()
+        .max(64)
+        .regex(/^[a-z0-9-]+$/),
+      at: seconds.max(86400),
+      trim_music: z.boolean().default(false),
+    }),
+    edits: true,
+    run: async (s, { asset_id, at, trim_music }) => {
+      const motion = motionById.get(asset_id)
+      const sound = soundLibrary().find((item) => item.id === asset_id)
+      if (!motion && !sound)
+        throw new ToolError('Unknown asset. Call search_assets for current IDs.')
+      if (!Object.hasOwn(s.project.sequences, s.sequenceId))
+        throw new ToolError('The requested sequence is no longer available.')
+      const start = toFrames(s, at)
+      if (!Number.isSafeInteger(start)) throw new ToolError('Invalid start time.')
+      let asset: MediaAsset
+      try {
+        asset = motion ? motionAsset(motion) : await s.services.prepareSound(asset_id)
+      } catch {
+        throw new ToolError('Could not prepare this sound. Try again or choose a different asset.')
+      }
+      const { command, clip, track, silenced } = libraryPlacement(
+        { ...s.project, activeSequenceId: s.sequenceId },
+        asset,
+        start,
+        trim_music && sound?.kind === 'music',
+      )
+      apply(s, command)
+      return json({
+        asset_id,
+        clip_id: clip.id,
+        track: track.name,
+        start: toSeconds(s, clip.start),
+        duration: toSeconds(s, clip.duration),
+        ...(silenced
+          ? { warning: 'Another track is soloed. This asset will be silent until solo is cleared.' }
+          : {}),
+      })
     },
   }),
   t({

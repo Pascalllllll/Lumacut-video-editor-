@@ -139,8 +139,12 @@ export function addGenerator(item: GeneratorItem) {
     )
   const tracks = videoTracks(seq)
   let track =
-    tracks.slice(1).find((tr) => !tr.locked && free(tr.id)) ??
-    (tracks.length === 1 && free(tracks[0]!.id) && item.kind !== 'adjustment'
+    tracks.slice(1).find((tr) => !tr.locked && !tr.hidden && free(tr.id)) ??
+    (tracks.length === 1 &&
+    !tracks[0]!.locked &&
+    !tracks[0]!.hidden &&
+    free(tracks[0]!.id) &&
+    item.kind !== 'adjustment'
       ? tracks[0]
       : undefined)
   try {

@@ -4,6 +4,8 @@ import type { AudioLeaf } from '@engine/resolve'
 import type { LoudnessReading } from '../../../audio/loudness'
 import { reverbImpulse } from '../../../audio/dsp'
 import workletUrl from './audio-worklet.ts?worker&url'
+import { t } from '../i18n'
+import { notify } from '../state/notices'
 
 export type MeterReading = { left: number; right: number }
 export type MasterReading = MeterReading & { loudness: LoudnessReading | null }
@@ -54,12 +56,20 @@ class Chain {
     })
   }
 
-  private rebuild(runs: (AudioEffect[] | AudioEffect)[]) {
-    const ctx = this.mixer.ctx
+  private disconnectNodes() {
     this.input.disconnect()
+    for (const { node } of this.worklets) {
+      node.onprocessorerror = null
+      node.port.postMessage('dispose')
+    }
     for (const n of this.nodes) n.disconnect()
     this.nodes = []
     this.worklets = []
+  }
+
+  private rebuild(runs: (AudioEffect[] | AudioEffect)[]) {
+    const ctx = this.mixer.ctx
+    this.disconnectNodes()
     let cur: AudioNode = this.input
     for (const run of runs) {
       if (Array.isArray(run)) {
@@ -72,6 +82,7 @@ class Chain {
           channelInterpretation: 'speakers',
           processorOptions: { effects: run },
         })
+        node.onprocessorerror = () => this.mixer.bypassEffects()
         this.worklets.push({ node, effects: run })
         cur.connect(node)
         this.nodes.push(node)
@@ -101,9 +112,8 @@ class Chain {
   }
 
   dispose() {
-    this.input.disconnect()
+    this.disconnectNodes()
     this.output.disconnect()
-    for (const n of this.nodes) n.disconnect()
   }
 }
 
@@ -175,7 +185,11 @@ class BusNode {
     this.chain.dispose()
     this.fader.disconnect()
     this.pan.disconnect()
-    this.meter?.disconnect()
+    if (this.meter) {
+      this.meter.port.onmessage = null
+      this.meter.port.postMessage('dispose')
+      this.meter.disconnect()
+    }
   }
 }
 
@@ -199,19 +213,29 @@ export class Mixer {
   private readonly tracks = new Map<string, BusNode>()
   private readonly voices = new Map<string, Voice>()
   private last: { seq: Sequence; leaves: AudioLeaf[] } | null = null
+  private disposed = false
 
   constructor() {
     this.master = new BusNode(this, this.ctx.destination, true)
     void this.ctx.audioWorklet
       .addModule(workletUrl)
       .then(() => {
+        if (this.disposed) return
         this.workletReady = true
         this.master.attachMeter()
         for (const b of this.tracks.values()) b.attachMeter()
         // Build the effect chains that were waiting for the worklet.
         if (this.last) this.update(this.last.seq, this.last.leaves, 0)
       })
-      .catch(() => undefined)
+      .catch(() => this.bypassEffects())
+  }
+
+  /** A failed worklet outputs silence for the rest of its life. Keep the dry mix audible. */
+  bypassEffects() {
+    if (this.disposed) return
+    this.workletReady = false
+    if (this.last) this.update(this.last.seq, this.last.leaves, 0)
+    notify('error', t('viewer.mixerError'))
   }
 
   resume() {
@@ -270,6 +294,7 @@ export class Mixer {
     for (const leaf of leaves) {
       const v = this.voices.get(leaf.key)
       if (!v) continue
+      const firstFrame = v.trackId === null
       if (v.trackId !== leaf.trackId) {
         v.pan.disconnect()
         const bus = this.tracks.get(leaf.trackId)
@@ -277,7 +302,7 @@ export class Mixer {
         v.trackId = leaf.trackId
       }
       v.gain.gain.cancelScheduledValues(now)
-      if (frameSeconds > 0) {
+      if (frameSeconds > 0 && !firstFrame) {
         v.gain.gain.setValueAtTime(v.gain.gain.value, now)
         v.gain.gain.linearRampToValueAtTime(leaf.gain, now + frameSeconds)
       } else {
@@ -308,6 +333,7 @@ export class Mixer {
   }
 
   dispose() {
+    this.disposed = true
     for (const key of [...this.voices.keys()]) this.detach(key)
     for (const bus of this.tracks.values()) bus.dispose()
     this.master.dispose()
