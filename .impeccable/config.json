@@ -1,0 +1,18 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "bounce-easing",
+        "value": "var(--ease-spring)",
+        "files": [
+          "src/renderer/src/components/Sheet.module.css",
+          "src/renderer/src/workspaces/Workspace.module.css"
+        ],
+        "createdAt": "2026-12-14T20:37:05.447Z",
+        "reason": "Codex review: tokens.css defines this as cubic-bezier(0.32, 0.72, 0, 1), a monotonic entrance with no overshoot. Both durations are zero under reduced motion."
+      }
+    ]
+  }
+}

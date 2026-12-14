@@ -94,7 +94,8 @@
 .progressFill {
   height: 100%;
   background: var(--accent);
-  transition: width 200ms linear;
+  transform-origin: left center;
+  transition: transform var(--dur-fast) linear;
 }
 
 .status {

@@ -44,7 +44,10 @@ export function ExportSheet() {
                 aria-valuemax={100}
                 aria-valuenow={Math.round(job.progress * 100)}
               >
-                <div className={styles.progressFill} style={{ width: `${job.progress * 100}%` }} />
+                <div
+                  className={styles.progressFill}
+                  style={{ transform: `scaleX(${job.progress})` }}
+                />
               </div>
               <div className={`${styles.status} tabular`}>
                 <span>{Math.round(job.progress * 100)}%</span>
