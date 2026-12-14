@@ -8,6 +8,7 @@ import {
   SkipForward,
   StepBack,
   StepForward,
+  VolumeX,
 } from 'lucide-react'
 import { assetSeconds } from '@engine/media'
 import { formatTimecode, framesToSeconds, secondsToFrames } from '@engine/time'
@@ -200,7 +201,18 @@ function ProgramTransport() {
       <span className={`${styles.timecode} tabular`} aria-label={t('panel.playhead')}>
         {formatTimecode(frame, sequence.fps)}
         {playing && rate !== 1 ? (
-          <span className={styles.rate}>{rate > 0 ? `${rate}×` : `−${-rate}×`}</span>
+          <span className={styles.rate}>
+            {rate > 0 ? `${rate}×` : `−${-rate}×`}
+            {rate < 0 || rate > 4 ? (
+              <span
+                title={t('viewer.shuttleAudio')}
+                role="img"
+                aria-label={t('viewer.shuttleAudio')}
+              >
+                <VolumeX size={14} aria-hidden />
+              </span>
+            ) : null}
+          </span>
         ) : null}
       </span>
       <div className={styles.controls}>

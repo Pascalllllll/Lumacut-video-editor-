@@ -194,6 +194,7 @@ test('J, K and L shuttle playback', async ({ app, page }) => {
   await page.keyboard.press('End')
   await page.keyboard.press('j')
   await expect(page.getByText('−1×')).toBeVisible()
+  await expect(page.getByRole('img', { name: /Reverse audio/ })).toBeVisible()
   await page.keyboard.press('k')
 })
 

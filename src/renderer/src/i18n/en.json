@@ -141,6 +141,7 @@
     "picture": "Timeline picture",
     "sourceError": "Couldn't play the source clip. Check that the file is available or create a proxy.",
     "audioError": "Couldn't preview audio for {name}. Check the source file or create a proxy for this video.",
+    "shuttleAudio": "Reverse audio and shuttle speeds above 4× play silently in preview. Press K then L for normal playback.",
     "mixerError": "Audio effects and meters are unavailable. Restart Lumacut to try again.",
     "drawError": "The viewer couldn't draw this frame. {reason}"
   },

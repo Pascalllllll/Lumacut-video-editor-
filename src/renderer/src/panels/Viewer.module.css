@@ -131,6 +131,11 @@
   color: var(--accent-text);
 }
 
+.rate svg {
+  margin-left: var(--space-1);
+  vertical-align: middle;
+}
+
 .rate {
   margin-left: var(--space-2);
   font-size: var(--text-xs);

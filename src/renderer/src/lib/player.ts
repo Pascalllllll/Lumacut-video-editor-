@@ -111,7 +111,8 @@ export class Player implements FrameSource {
     this.rate = rate
     this.playing = true
     this.mixer.resume()
-    this.startFrame = rate > 0 && fromFrame >= end ? 0 : fromFrame
+    // End is exclusive. The first reverse tick may arrive before one whole frame elapses.
+    this.startFrame = fromFrame >= end ? (rate < 0 ? Math.max(0, end - 1) : 0) : fromFrame
     this.startedAt = performance.now()
     this.lastFrame = this.startFrame
     this.sync(this.startFrame)
