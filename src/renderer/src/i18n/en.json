@@ -143,6 +143,7 @@
     "audioError": "Couldn't preview audio for {name}. Check the source file or create a proxy for this video.",
     "shuttleAudio": "Reverse audio and shuttle speeds above 4× play silently in preview. Press K then L for normal playback.",
     "mixerError": "Audio effects and meters are unavailable. Restart Lumacut to try again.",
+    "recovering": "Waiting for the graphics device to recover.",
     "drawError": "The viewer couldn't draw this frame. {reason}"
   },
   "transport": {

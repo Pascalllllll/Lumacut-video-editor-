@@ -28,6 +28,14 @@ const TARGETS = (() => {
 
 /** Live scopes of the frame in the viewer: waveform, RGB parade, vectorscope and histogram. */
 export function Scopes() {
+  return (
+    <Panel.Root label={t('scopes.title')} area="scopes">
+      <ScopeDisplay />
+    </Panel.Root>
+  )
+}
+
+function ScopeDisplay() {
   const [kind, setKind] = useState<Kind>('waveform')
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const playing = usePlayhead((s) => s.playing)
@@ -86,7 +94,7 @@ export function Scopes() {
   }, [kind, playing])
 
   return (
-    <Panel.Root label={t('scopes.title')} area="scopes">
+    <>
       <Panel.Header>
         <div className={styles.segmented} role="tablist" aria-label={t('scopes.title')}>
           {KINDS.map((k) => (
@@ -175,6 +183,6 @@ export function Scopes() {
           </div>
         </div>
       </Panel.Body>
-    </Panel.Root>
+    </>
   )
 }

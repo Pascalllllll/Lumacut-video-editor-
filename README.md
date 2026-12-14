@@ -91,12 +91,13 @@ The built-in copilot can use a local or cloud provider. Local-only mode blocks c
 
 ## Changelog
 
-### 1.1.0
+### 1.1.1
 
 - 16 original instrumentals, a weekly variation, 24 sound effects, 16 animated backgrounds and 8 overlays.
 - Search the library, preview audio and trim music to video length, manually or through AI.
 - MCP setup presets, read-only access and mandatory review for external edits.
 - Playback continuity across workspace changes and straight cuts, plus fixes for audio fades, loudness, mute and solo on export.
+- The viewer recovers after graphics resets and draws the first frame of a new color grade correctly.
 - FFmpeg 8.1.4 on Linux and Windows. Lumacut 1.1 uses the PolyForm Noncommercial license.
 
 ### 1.0.0

@@ -116,6 +116,37 @@ test('switching workspaces keeps the same audio decoder playing', async ({ app, 
   await viewer.getByRole('button', { name: 'Pause', exact: true }).click()
 })
 
+test('losing and restoring graphics keeps the timeline and audio running', async ({
+  app,
+  page,
+}) => {
+  await oneSound(app, page, music)
+  const viewer = page.getByRole('region', { name: 'Viewer', exact: true })
+  await viewer.getByRole('button', { name: 'Go to start' }).click()
+  const canvas = viewer.getByTestId('program-canvas')
+  await expect(canvas).toHaveAttribute('data-settled', '0')
+  const device = await canvas.evaluateHandle((c: HTMLCanvasElement) =>
+    c.getContext('webgl2')!.getExtension('WEBGL_lose_context')!,
+  )
+  await viewer.getByRole('button', { name: 'Play', exact: true }).click()
+  const audio = await viewer.locator('audio').elementHandle()
+  const time = () => audio!.evaluate((el) => (el as HTMLAudioElement).currentTime)
+  await expect.poll(time).toBeGreaterThan(0.1)
+  await device.evaluate((ext) => ext.loseContext())
+  await expect(viewer.getByRole('alert')).toContainText('graphics device')
+  await page.getByRole('tab', { name: 'Color', exact: true }).first().click()
+  const before = await time()
+  await expect.poll(time).toBeGreaterThan(before + 0.1)
+  await device.evaluate((ext) => ext.restoreContext())
+  await expect(viewer.getByRole('alert')).toHaveCount(0)
+  await expect(canvas).toHaveAttribute('data-settled', /^[1-9]\d*$/)
+  await expect(page.getByRole('region', { name: 'Scopes' })).toBeVisible()
+  expect(await audio!.evaluate((el) => el.isConnected && !(el as HTMLAudioElement).paused)).toBe(
+    true,
+  )
+  await viewer.getByRole('button', { name: 'Pause', exact: true }).click()
+})
+
 test('source shortcuts work after opening media and the hidden source stays quiet', async ({
   app,
   page,

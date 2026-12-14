@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-## [1.1.0] - 2026-12-15
+## [1.1.1] - 2026-12-15
 
 ### Added
 
@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- The viewer recovers from graphics context loss without restarting the audio. Color scopes stay isolated from the rest of the editor.
+- Corrected a black first frame when applying a color grade with freshly allocated textures.
+- Reverse playback starts on the last playable frame. The viewer identifies preview speeds that play without audio.
 - An AI edit no longer resets unrelated settings such as audio levels, mute, solo, or clip links.
 - Playback keeps its mixer across workspace changes. Continuous cuts can keep their decoder, and a failing proxy can fall back to the original.
 - Audio exports respect mute, solo and fades across trimmed ranges. Loudness analysis uses the export range.
@@ -29,6 +32,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Projects with motion assets require Lumacut 1.1 or later. Other projects still save in the 1.0 format.
 - Updated FFmpeg on Linux and Windows to 8.1.4.
 - Lumacut is now licensed under the PolyForm Noncommercial License 1.0.0 instead of GPL-3.0-or-later. Version 1.0.0 stays available under the GPL.
+
+## [1.1.0] - 2026-12-15
+
+Packaging stopped before publication after a graphics failure in testing. Version 1.1.1 includes these changes and the fix.
 
 ## [1.0.0] - 2026-10-25
 

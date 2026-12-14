@@ -75,7 +75,7 @@ export class Player implements FrameSource {
   private playing = false
   private readonly pictures = new Map<string, HTMLVideoElement | HTMLImageElement>()
   private readonly voices = new Map<string, Voice>()
-  private readonly compositor: Compositor
+  private compositor: Compositor
   readonly mixer = new Mixer()
   private pendingDraw = 0
 
@@ -89,7 +89,24 @@ export class Player implements FrameSource {
   ) {
     this.compositor = new Compositor(canvas)
     this.compositor.lutSource = getLut
+    canvas.addEventListener('webglcontextlost', this.onContextLost)
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored)
     window.addEventListener('lumacut:lut-loaded', this.onLut)
+  }
+
+  // Chromium can switch to software rendering just after creating the first
+  // canvas. Allow recovery and keep the timeline clock, decoders and mixer alive.
+  private readonly onContextLost = (event: Event) => {
+    event.preventDefault()
+    delete this.canvas.dataset['settled']
+    this.onError(t('viewer.recovering'))
+  }
+
+  private readonly onContextRestored = () => {
+    // The browser invalidates every texture, shader and framebuffer on loss.
+    this.compositor = new Compositor(this.canvas)
+    this.compositor.lutSource = getLut
+    this.draw(this.lastFrame)
   }
 
   /** The last frame this player reported, so outside seeks can be told apart from its own updates. */
@@ -157,15 +174,19 @@ export class Player implements FrameSource {
   private readonly onLut = () => this.redrawSoon()
 
   scope(kind: 'waveform' | 'parade' | 'vectorscope', size = 256) {
+    if (this.compositor.gl.isContextLost()) return null
     return this.compositor.scope(kind, size)
   }
 
   histogram() {
+    if (this.compositor.gl.isContextLost()) return null
     return this.compositor.histogram()
   }
 
   dispose() {
     if (currentPlayer() === this) setCurrentPlayer(null)
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost)
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored)
     window.removeEventListener('lumacut:lut-loaded', this.onLut)
     this.stop()
     cancelAnimationFrame(this.pendingDraw)
@@ -185,6 +206,7 @@ export class Player implements FrameSource {
 
   /** Drawing problems stay in the viewer; they must never break the edit that triggered a redraw. */
   private present(scene: ReturnType<typeof buildScene>) {
+    if (this.compositor.gl.isContextLost()) return
     try {
       this.compositor.present(scene, this, this.source.scale())
       this.onError(null)

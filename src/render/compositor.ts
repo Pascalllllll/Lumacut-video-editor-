@@ -513,14 +513,9 @@ export class Compositor {
   private grade(src: Target, layers: GradeLayer[]): Target {
     let cur = src
     for (const layer of layers) {
-      // Every sampler gets its own unit even when unused: a 3D sampler left on the picture's unit fails the draw.
-      const prog = this.program('GRADE')
-        .use()
-        .tex('u_tex', 0, cur.tex)
-        .f('u_mix', layer.mix)
-        .i('u_curve', 1)
-        .i('u_hue', 2)
-        .i('u_lut', 3)
+      let curve = cur.tex
+      let hue = cur.tex
+      const prog = this.program('GRADE').use().f('u_mix', layer.mix).i('u_lut', 3)
       if (layer.kind === 'primary' && layer.primary) {
         const p = layer.primary
         prog
@@ -538,11 +533,9 @@ export class Compositor {
       } else if (layer.kind === 'curves' && layer.curves) {
         const c = layer.curves
         const hasHue = c.hueHue.length + c.hueSat.length + c.hueLuma.length > 0
-        prog
-          .i('u_kind', 1)
-          .tex('u_curve', 1, this.curveTexture(c))
-          .f('u_hasHue', hasHue ? 1 : 0)
-        prog.tex('u_hue', 2, hasHue ? this.hueTexture(c) : this.curveTexture(c))
+        curve = this.curveTexture(c)
+        hue = hasHue ? this.hueTexture(c) : curve
+        prog.i('u_kind', 1).f('u_hasHue', hasHue ? 1 : 0)
       } else if (layer.kind === 'lut' && layer.lut) {
         const lut = this.lutTexture(layer.lut.source)
         if (!lut) continue
@@ -564,6 +557,9 @@ export class Compositor {
           .f('u_qShow', q.show ? 1 : 0)
       else prog.f('u_qShow', 0)
       const out = this.pool.get(cur.w, cur.h)
+      // Allocating a target or a curve binds it on the active texture unit.
+      // Set all samplers last so even the first draw never samples its output.
+      prog.tex('u_tex', 0, cur.tex).tex('u_curve', 1, curve).tex('u_hue', 2, hue)
       this.draw(out)
       if (cur !== src) this.pool.release(cur)
       cur = out

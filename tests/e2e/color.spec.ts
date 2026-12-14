@@ -21,7 +21,18 @@ type Pixels = { width: number; height: number; data: number[] }
 /** Pixels of the scope canvas. */
 async function scope(page: Page, kind: 'Waveform' | 'Parade' | 'Vectorscope'): Promise<Pixels> {
   await page.getByRole('region', { name: 'Scopes' }).getByRole('tab', { name: kind }).click()
-  await page.waitForTimeout(300)
+  // On software rendering the first WebGL frame can arrive after the panel.
+  await expect(page.getByTestId('program-canvas')).toHaveAttribute('data-settled', /^\d+$/)
+  await expect
+    .poll(() =>
+      page.getByTestId('scope-canvas').evaluate((c: HTMLCanvasElement) =>
+        c
+          .getContext('2d')!
+          .getImageData(0, 0, c.width, c.height)
+          .data.some((v, i) => i % 4 !== 3 && v > 0),
+      ),
+    )
+    .toBe(true)
   return page.getByTestId('scope-canvas').evaluate((c: HTMLCanvasElement) => {
     const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
     return { width: d.width, height: d.height, data: Array.from(d.data) }
